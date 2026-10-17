@@ -220,6 +220,12 @@ export const replaySchema = z.object({
   review_screenshot: z.string().nullable().optional(),
   review_evidence: z.record(z.string(), z.unknown()).nullable().optional(),
   results: z.array(stepResultSchema),
+  skill_version: z.string().nullable().optional(),
+  stop_requested: z.boolean().optional(),
+  result_state: z.enum(["not_started", "known", "unknown"]).optional(),
+  reconciliation_required: z.boolean().optional(),
+  reconciled_at: z.string().nullable().optional(),
+  browser_started: z.boolean().nullable().optional(),
 });
 export const preflightSchema = z.object({
   skill_id: identifier,

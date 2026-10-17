@@ -10,6 +10,7 @@ import {
   ScanLine,
   Settings as SettingsIcon,
   Sparkles,
+  MessageSquare,
 } from "lucide-react";
 import type { CompileResult, LoadedRecording } from "./api/client";
 import type { SavedSkill } from "./api/contracts";
@@ -20,8 +21,17 @@ import { Recordings } from "./pages/Recordings";
 import { Skills } from "./pages/Skills";
 import { Settings } from "./pages/System";
 import { Replay } from "./pages/Replay";
+import { AgentChat } from "./pages/AgentChat";
+import { getEvents } from "./api/client";
 
 const pages = [
+  {
+    id: "chat",
+    label: "Agent Chat",
+    icon: MessageSquare,
+    description:
+      "Real AI interpretation, grounded evidence and independent safety controls.",
+  },
   {
     id: "overview",
     label: "Overview",
@@ -62,7 +72,12 @@ const pages = [
 ] as const;
 type Page = (typeof pages)[number]["id"];
 export default function App() {
-  const [page, setPage] = useState<Page>("overview");
+  const [page, setPage] = useState<Page>("chat");
+  const [replaySelection, setReplaySelection] = useState<{
+    id: string;
+    serial: number;
+  } | null>(null);
+  const [incomingSkill, setIncomingSkill] = useState<SavedSkill | null>(null);
   const [recording, setRecording] = useState<LoadedRecording | null>(null);
   const [compileResult, setCompileResult] = useState<CompileResult | null>(
     null,
@@ -108,7 +123,7 @@ export default function App() {
             <span>Local workspace</span>
           </div>
           <p>Observe. Understand. Repeat.</p>
-          <span className="version">ShadowOps / Hackathon MVP</span>
+          <span className="version">ShadowOps / v0.2 Product Foundation</span>
         </div>
       </aside>
       <div className="main-shell">
@@ -174,6 +189,30 @@ export default function App() {
           {page === "teach" && (
             <TeachMode openRecordings={() => setPage("recordings")} />
           )}
+          <div hidden={page !== "chat"}>
+            <AgentChat
+              onOpenReplay={(id) => {
+                setReplaySelection((previous) => ({
+                  id,
+                  serial: (previous?.serial ?? 0) + 1,
+                }));
+                setPage("activity");
+              }}
+              onOpenSkill={(skill) => {
+                setIncomingSkill(skill);
+                setConfirmedSkill(skill);
+                setPage("activity");
+              }}
+              onOpenRecording={(id) => {
+                void getEvents(id)
+                  .then((data) => {
+                    setRecording(data);
+                    setPage("recordings");
+                  })
+                  .catch(() => setPage("recordings"));
+              }}
+            />
+          </div>
           {page === "recordings" && (
             <Recordings recording={recording} setRecording={setRecording} />
           )}
@@ -186,7 +225,11 @@ export default function App() {
             />
           </div>
           <div hidden={page !== "activity"}>
-            <Replay confirmedSkill={confirmedSkill} />
+            <Replay
+              confirmedSkill={confirmedSkill}
+              requestedReplay={replaySelection}
+              incomingSkill={incomingSkill}
+            />
           </div>
           {page === "settings" && <Settings connection={connection} />}
           <footer className="app-footer">

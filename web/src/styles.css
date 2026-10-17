@@ -72,6 +72,22 @@ details[open] > summary { margin-bottom: 12px; }
 body {
   margin: 0;
 }
+
+/* Local product foundation; public archive components are unchanged. */
+.agent-chat select,.approval-box select{display:block;width:100%;max-width:100%;padding:11px;margin-top:8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text);font:inherit}
+.agent-chat .two-column{align-items:start;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}
+.agent-chat .panel,.agent-chat .panel-body,.chat-turn{min-width:0;overflow-wrap:anywhere}
+.chat-transcript{max-height:620px;overflow:auto;display:grid;gap:18px;padding:4px}
+.chat-turn{padding:18px;border:1px solid var(--line);border-radius:12px;background:var(--surface-subtle)}
+.chat-turn h3{font-size:14px;margin:0 0 10px;color:var(--text-secondary)}
+.chat-turn p{white-space:pre-wrap}
+.chat-composer{display:grid;gap:10px;margin-top:22px;padding-top:18px;border-top:1px solid var(--line)}
+.chat-composer textarea{width:100%;resize:vertical}
+.badge.risk-R0,.badge.risk-R1{color:var(--success);background:#edf8f3}
+.badge.risk-R2,.badge.risk-R3,.badge.status-waiting,.badge.status-blocked{color:var(--warning-text);background:var(--warning-bg)}
+.badge.risk-R4,.badge.status-rejected,.badge.status-unknown{color:var(--error-text);background:var(--error-bg)}
+.badge.status-stopped,.badge.status-cancelled{color:var(--text-secondary);background:var(--surface-subtle)}
+@media(max-width:1000px){.agent-chat .two-column{grid-template-columns:minmax(0,1fr)}}
 button,
 input,
 textarea {

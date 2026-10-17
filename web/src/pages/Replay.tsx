@@ -22,6 +22,7 @@ import {
 import { ApiError, validateSessionId } from "../api/client";
 import { ReplayApproval } from "../components/ReplayApproval";
 import { SkillReview } from "../components/SkillReview";
+import { SafetyTimeline, StatusBadge } from "../components/Safety";
 import {
   EmptyState,
   ErrorNotice,
@@ -33,8 +34,12 @@ import {
 
 export function Replay({
   confirmedSkill,
+  requestedReplay,
+  incomingSkill,
 }: {
   confirmedSkill: SavedSkill | null;
+  requestedReplay?: { id: string; serial: number } | null;
+  incomingSkill?: SavedSkill | null;
 }) {
   const [skillId, setSkillId] = useState("");
   const [skill, setSkill] = useState<SavedSkill | null>(null);
@@ -58,6 +63,34 @@ export function Replay({
   const [pollError, setPollError] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (incomingSkill && !record?.status.match(/^(pending|running|paused)$/))
+      loadSkill(incomingSkill);
+  }, [incomingSkill]);
+  useEffect(() => {
+    if (!requestedReplay) return;
+    const controller = new AbortController();
+    setError(null);
+    retrieveReplay(requestedReplay.id, controller.signal)
+      .then(async (data) => {
+        const saved = await retrieveSkill(data.skill_id);
+        if (controller.signal.aborted) return;
+        setSkill(saved);
+        setSkillId(saved.id);
+        invalidate();
+        track(data);
+        setRefreshKey((value) => value + 1);
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted)
+          setError(
+            error instanceof Error
+              ? error.message
+              : "Replay could not be loaded.",
+          );
+      });
+    return () => controller.abort();
+  }, [requestedReplay]);
   function invalidate() {
     setPreflight(null);
     setApproved(false);
@@ -488,9 +521,7 @@ export function Replay({
           <div className="panel-body">
             <div className="review-card-heading" role="status">
               <strong className="mono">{record.id}</strong>
-              <span className={`badge status-${record.status}`}>
-                {record.status}
-              </span>
+              <StatusBadge record={record} />
               <span>Step {record.current_step ?? "not reported"}</span>
             </div>
             <p className="small muted">
@@ -528,7 +559,7 @@ export function Replay({
                 </button>
               )}
             </div>
-            {record.status === "paused" && (
+            {record.status === "paused" && !record.stop_requested && (
               <ReplayApproval
                 key={`${record.id}:${record.current_step}:${record.pause_reason}:${!!pollError}:${JSON.stringify(record.review_evidence)}`}
                 record={record}
@@ -574,6 +605,7 @@ export function Replay({
           </EmptyState>
         )}
       </Panel>
+      {record && <SafetyTimeline record={record} onReconciled={track} />}
     </div>
   );
 }
