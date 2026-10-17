@@ -126,11 +126,13 @@ class OllamaCompatibleProvider(OpenAICompatibleProvider):
     def _request_body(self, system_prompt: str, user_payload: dict) -> dict:
         body = super()._request_body(system_prompt, user_payload)
         body.update(reasoning_effort="none", temperature=0, max_tokens=8192)
-        schema = user_payload.get("skill_draft_json_schema")
+        schema = user_payload.get("structured_output_schema", user_payload.get("skill_draft_json_schema"))
+        if "structured_output_schema" in user_payload:
+            body["max_tokens"] = 256
         if schema is not None:
             body["response_format"] = {
                 "type": "json_schema",
-                "json_schema": {"name": "skill_draft", "strict": True, "schema": schema},
+                "json_schema": {"name": "chat_intent" if "structured_output_schema" in user_payload else "skill_draft", "strict": True, "schema": schema},
             }
         return body
 

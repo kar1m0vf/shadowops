@@ -6,8 +6,11 @@ from pydantic import ValidationError
 from compiler.models import DraftRecord, SavedSkill
 from compiler.routes import UTF8JSONResponse
 from storage import database_connection
-from .models import ReplayInput, ReplayRecord, ResumeRequest, StartRequest, StepResult
+from .models import ReplayInput, ReplayRecord, ResumeRequest, StartRequest, StepResult, ReconcileRequest
 from .policy import preflight
+from safety.models import ActionRequest
+from safety.permissions import chat_scope
+from safety.policy import SafetyKernel
 
 
 def local_client(request: Request):
@@ -40,15 +43,18 @@ def replay_router(path, manager):
 
     @router.post("/preflight", summary="Read-only structural check; draft previews are never executable")
     def inspect(request: ReplayInput):
+        SafetyKernel(chat_scope(), manager.audit).authorize(ActionRequest(action="chat.preflight", actor="human_control"))
         record, confirmed = load_skill(path, request.skill_id)
-        return preflight(record.skill, request, manager.policy, confirmed=confirmed)
+        return manager.preflight(record, request, confirmed=confirmed)
 
     @router.post("", response_model=ReplayRecord, status_code=202)
     def start(request: StartRequest):
         saved, confirmed = load_skill(path, request.skill_id)
         if not confirmed:
             raise HTTPException(409, "Draft is pending_review; explicitly review and confirm it first.")
-        report = preflight(saved.skill, request, manager.policy, confirmed=True)
+        if manager.has_unreconciled():
+            raise HTTPException(409, "An uncertain execution requires independent reconciliation before another replay.")
+        report = manager.preflight(saved, request, confirmed=True)
         if report["errors"]:
             raise HTTPException(422, report["errors"])
         try:
@@ -88,5 +94,13 @@ def replay_router(path, manager):
         except ValueError as error:
             raise HTTPException(409, str(error)) from None
         return {"id": replay_id, "stop_requested": True}
+
+    @router.post("/{replay_id}/reconcile", response_model=ReplayRecord)
+    def reconcile(replay_id: str, changes: ReconcileRequest):
+        status(replay_id)
+        try:
+            return manager.reconcile(replay_id, changes)
+        except ValueError:
+            raise HTTPException(409, "Execution cannot be reconciled in its current state.") from None
 
     return router

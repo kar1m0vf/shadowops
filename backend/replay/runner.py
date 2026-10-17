@@ -12,6 +12,11 @@ from storage import database_connection
 from .browser import BrowserExecutor, ExecutionFailure, PauseReplay
 from .models import ReplayRecord, ResumeRequest, StepResult
 from .policy import preflight
+from safety.audit import AuditStore, skill_identity
+from safety.models import ActionRequest
+from safety.permissions import replay_scope
+from safety.policy import SafetyKernel
+from safety.approvals import ApprovalEvidence
 
 
 def now():
@@ -35,6 +40,8 @@ class ReplayManager:
         self.acknowledged = set()
         self.outcome_verified = False
         self.executor = None
+        self.audit = AuditStore(database_path)
+        self.kernel = SafetyKernel(replay_scope(policy), self.audit)
 
     def save(self, record):
         with database_connection(self.path) as connection:
@@ -55,16 +62,27 @@ class ReplayManager:
             if record.status in ("pending", "running", "paused"):
                 record.status = "failed"
                 record.error = "Backend restarted; browser state was lost. Inspect logs and app state before starting a new replay."
+                record.result_state = "unknown"
+                record.reconciliation_required = True
+                action = ActionRequest(action="replay.recover", actor="system", execution_id=record.id,
+                    skill_id=record.skill_id, skill_version=record.skill_version)
+                decision = self.kernel.decide(action)
+                self.audit.append(action, decision, "unknown", "unknown", "restart_requires_reconciliation")
                 self.save(record)
 
     def start(self, saved, request):
         with self.lock:
             if self.thread and self.thread.is_alive():
                 raise ValueError("Another replay owns the browser. Stop it before starting a new replay.")
+            if self.has_unreconciled():
+                raise ValueError("An uncertain execution requires independent reconciliation before another replay.")
+            report = self.preflight(saved, request, confirmed=True)
+            if report["errors"]:
+                raise ValueError("Replay failed safety preflight.")
             record = ReplayRecord(id="replay-" + str(uuid4()), skill_id=saved.id,
                                   parameters=request.parameters, context_selection=request.context_selection,
                                   step_contexts=request.step_contexts, approved_steps=request.approved_steps,
-                                  status="pending", created_at=now())
+                                  status="pending", created_at=now(), skill_version=skill_identity(saved.skill), browser_started=False)
             self.request = request.model_copy(deep=True)
             self.active = record
             self.signal.clear()
@@ -77,12 +95,26 @@ class ReplayManager:
             self.thread.start()
             return record.model_copy(deep=True)
 
+    def has_unreconciled(self):
+        with database_connection(self.path) as connection:
+            rows = connection.execute("SELECT payload FROM replays").fetchall()
+        return any(ReplayRecord.model_validate_json(row[0]).reconciliation_required for row in rows)
+
+    def preflight(self, saved, request, *, confirmed):
+        report = preflight(saved.skill, request, self.policy, confirmed=confirmed)
+        if self.has_unreconciled():
+            report["errors"].append("An uncertain execution requires independent reconciliation before another replay.")
+            report["ready"] = report["can_start"] = False
+        return report
+
     def resume(self, replay_id, changes: ResumeRequest, saved):
         with self.lock:
             record = self.active
-            if not record or record.id != replay_id or record.status != "paused":
+            if not record or record.id != replay_id or record.status != "paused" or self.stopped.is_set():
                 raise ValueError("Only the currently paused live replay can be resumed.")
             number = record.current_step
+            if record.skill_version and skill_identity(saved.skill) != record.skill_version:
+                raise ValueError("Saved skill identity changed. Stop and review a new execution.")
             if changes.human_verified_step is not None:
                 if (changes.human_verified_step != number or not number or number > len(saved.skill.steps)
                         or saved.skill.steps[number - 1].action != "set_checked"
@@ -99,6 +131,10 @@ class ReplayManager:
             updated = self.request.model_copy(deep=True)
             updated.parameters.update(changes.parameters)
             updated.step_contexts.update(changes.step_contexts)
+            changed_contexts = {int(key) for key, hint in changes.step_contexts.items()
+                                if self.request.step_contexts.get(key) != hint}
+            updated.approved_steps = [step for step in updated.approved_steps if step not in changed_contexts]
+            self.human_verified.difference_update(changed_contexts)
             updated.approved_steps = sorted(set(updated.approved_steps + changes.approved_steps))
             # Revalidate merged requests so secrets or malformed hints never reach storage.
             updated = type(self.request).model_validate(updated.model_dump())
@@ -120,11 +156,39 @@ class ReplayManager:
             return record.model_copy(deep=True)
 
     def stop(self, replay_id=None):
+        # Signal before acquiring the state lock. An in-flight action may finish,
+        # but subsequent dispatch and approvals are fenced immediately.
+        if replay_id and (not self.active or self.active.id != replay_id or self.active.status not in ("pending", "running", "paused")):
+            raise ValueError("Replay is not active in this process.")
+        if not self.active or self.active.status not in ("pending", "running", "paused"):
+            return
+        # Cancellation is fail-safe even if audit storage becomes unavailable.
+        self.stopped.set()
+        self.signal.set()
+        action = ActionRequest(action="replay.stop", actor="human_control", execution_id=self.active.id,
+            skill_id=self.active.skill_id, skill_version=self.active.skill_version)
+        decision = self.kernel.authorize(action, ApprovalEvidence(human_control=True))
+        if decision.decision != "allow":
+            raise ValueError("Safety policy denied stop control.")
         with self.lock:
-            if replay_id and (not self.active or self.active.id != replay_id):
-                raise ValueError("Replay is not active in this process.")
-            self.stopped.set()
-            self.signal.set()
+            self.active.stop_requested = True
+            self.save(self.active)
+
+    def reconcile(self, replay_id, changes):
+        with self.lock:
+            record = self.get(replay_id)
+            if record is None or record.status != "failed" or not record.reconciliation_required:
+                raise ValueError("Only a failed uncertain execution can be reconciled after inspecting actual application state.")
+            action = ActionRequest(action="replay.reconcile", actor="human_control", execution_id=record.id,
+                skill_id=record.skill_id, skill_version=record.skill_version)
+            decision = self.kernel.authorize(action, ApprovalEvidence(human_control=changes.confirmed))
+            if decision.decision != "allow":
+                raise ValueError("Safety policy denied reconciliation.")
+            self.audit.append(action, decision, "reconciled", reason="human_inspected_" + changes.observed_result)
+            record.reconciliation_required = False
+            record.reconciled_at = now()
+            self.save(record)
+            return record
 
     def log(self, number, action, source, status, detail):
         with self.lock:
@@ -148,6 +212,8 @@ class ReplayManager:
             except PlaywrightError:
                 reason += " Review screenshot unavailable; inspect the visible browser."
         with self.lock:
+            if self.stopped.is_set():
+                raise ExecutionFailure("Replay stopped by human/backend shutdown.")
             self.signal.clear()
             self.active.status = "paused"
             self.active.current_step = number
@@ -171,18 +237,45 @@ class ReplayManager:
                 self.active.pause_reason = None
                 self.save(self.active)
             try:
+                if self.executor:
+                    self.executor.dispatch_started = False
+                    self.executor.last_action = self.executor.last_decision = None
                 detail = callback()
             except PauseReplay as error:
+                self.audit_attempt("waiting")
                 self.pause(number, action, source, str(error))
                 continue  # Paused actions were not performed; retry only that step.
             except (PlaywrightError, AssertionError):
+                self.unknown_if_dispatched()
+                self.audit_attempt("unknown" if self.active.reconciliation_required else "failed")
                 self.log(number, action, source, "failed", "Browser action/assertion failed; inspect visible app state. No retry was made.")
                 raise ExecutionFailure("Browser action/assertion failed at step " + str(number)) from None
             except ExecutionFailure as error:
+                self.unknown_if_dispatched()
+                self.audit_attempt("unknown" if self.active.reconciliation_required else "failed")
                 self.log(number, action, source, "failed", str(error))
                 raise
             self.log(number, action, source, "succeeded", detail)
+            self.active.result_state = "known"
+            self.audit_attempt("succeeded")
+            if self.stopped.is_set():
+                self.unknown_if_dispatched()
+                self.audit_attempt("unknown" if self.active.reconciliation_required else "cancelled")
+                raise ExecutionFailure("Replay stopped; inspect the last action before retrying.")
             return
+
+    def audit_attempt(self, status):
+        if self.executor and self.executor.last_action and self.executor.last_decision:
+            decision = self.executor.last_decision
+            if not self.executor.dispatch_started and status in {"failed", "waiting"}:
+                decision = decision.model_copy(update={"decision":"require_approval" if status == "waiting" else "deny", "reason":"runtime_constraint_or_review_required"})
+            self.audit.append(self.executor.last_action, decision, status,
+                "unknown" if status == "unknown" else "not_verified", "action_" + status)
+
+    def unknown_if_dispatched(self):
+        if self.executor and self.executor.dispatch_started and self.executor.last_action and self.executor.last_action.action in {"click", "select_context", "fill", "set_checked", "navigate"}:
+            self.active.result_state = "unknown"
+            self.active.reconciliation_required = True
 
     def run(self, saved):
         try:
@@ -192,7 +285,12 @@ class ReplayManager:
                     break
                 self.pause(0, "parameters", None, "Human input required: " + ", ".join(report["missing_parameters"]))
             with sync_playwright() as playwright:
+                if self.stopped.is_set():
+                    raise ExecutionFailure("Replay stopped before browser launch.")
                 browser = playwright.chromium.launch(headless=self.policy.headless)
+                with self.lock:
+                    self.active.browser_started = True
+                    self.save(self.active)
                 try:
                     context = browser.new_context(service_workers="block", accept_downloads=False)
                     blocked = []
@@ -224,7 +322,8 @@ class ReplayManager:
                     page.set_default_timeout(self.policy.timeout_ms)
                     page.on("dialog", lambda dialog: dialog.dismiss())
                     context.on("page", lambda extra: extra.close() if extra != page else None)
-                    executor = BrowserExecutor(page, self.policy, saved.skill)
+                    executor = BrowserExecutor(page, self.policy, saved.skill, kernel=self.kernel,
+                        execution_id=self.active.id, skill_id=saved.id, cancelled=self.stopped.is_set)
                     self.executor = executor
                     for number, step in enumerate(saved.skill.steps, 1):
                         self.attempt(number, step.action, step.source_event_id,
@@ -245,15 +344,28 @@ class ReplayManager:
                                    "Browser steps finished. Inspect the visible app, verification logs and every saved success condition; explicitly submit outcome_verified=true only if all are satisfied.")
                     self.log(len(saved.skill.steps) + 1, "verify_outcome", None, "succeeded", "Human explicitly verified all saved success conditions.")
                     with self.lock:
+                        if self.stopped.is_set():
+                            raise ExecutionFailure("Replay stopped before final completion.")
                         self.active.status = "completed"
                         self.active.outcome_verified = True
                         self.active.pause_reason = None
                         self.save(self.active)
+                        action = ActionRequest(action="assert_visible", actor="replay_worker", execution_id=self.active.id,
+                            skill_id=saved.id, skill_version=self.active.skill_version, url=page.url)
+                        self.audit.append(action, self.kernel.decide(action), "succeeded", "verified", "human_outcome_verified")
                 finally:
                     browser.close()
         except Exception as error:
             with self.lock:
+                self.unknown_if_dispatched()
                 self.active.status = "failed"
+                if self.stopped.is_set():
+                    self.active.stop_requested = True
+                    action = ActionRequest(action="replay.stop", actor="human_control", execution_id=self.active.id,
+                        skill_id=self.active.skill_id, skill_version=self.active.skill_version)
+                    self.audit.append(action, self.kernel.decide(action, ApprovalEvidence(human_control=True)),
+                        "cancelled", "unknown" if self.active.reconciliation_required else "not_verified", "execution_cancelled")
+                self.active.outcome_verified = False
                 self.active.error = str(error) if isinstance(error, ExecutionFailure) else "Replay worker failed (" + type(error).__name__ + "). Inspect local configuration/browser installation; no retry was made."
                 self.active.pause_reason = None
                 self.save(self.active)

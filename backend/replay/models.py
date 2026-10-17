@@ -100,3 +100,28 @@ class ReplayRecord(StrictModel):
     review_screenshot: str | None = None
     review_evidence: dict | None = None
     results: list[StepResult] = Field(default_factory=list)
+    skill_version: str | None = None
+    stop_requested: StrictBool = False
+    result_state: Literal["not_started", "known", "unknown"] = "not_started"
+    reconciliation_required: StrictBool = False
+    reconciled_at: str | None = None
+    browser_started: StrictBool | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def legacy_execution_state(cls, data):
+        if isinstance(data, dict) and "result_state" not in data and data.get("status") in {"completed", "failed"}:
+            data = dict(data)
+            data["result_state"] = "known" if data["status"] == "completed" else "unknown"
+        return data
+
+
+class ReconcileRequest(StrictModel):
+    confirmed: StrictBool
+    observed_result: Literal["performed", "not_performed"]
+
+    @model_validator(mode="after")
+    def reviewed(self):
+        if not self.confirmed:
+            raise ValueError("Independent inspection of actual application state is required.")
+        return self

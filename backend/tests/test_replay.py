@@ -46,7 +46,9 @@ def policy_for(origin):
         value_allowlist=[{"origin": origin, "selector": "#reference-id", "synthetic_identifier": True},
                          {"origin": origin, "selector": "#secret"},
                          {"origin": origin, "selector": "#hidden"}]),
-        timeout_ms=350, pause_seconds=15, headless=True)
+        # Windows Chromium actionability took 1.67 s on an unchanged visible
+        # fixture during the v0.2 baseline. Keep actual waits (no force clicks).
+        timeout_ms=3000, pause_seconds=15, headless=True)
 
 
 def target(selector=None, role=None, label=None):
@@ -76,7 +78,7 @@ def browser_page(website):
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True)
         page = browser.new_page()
-        page.set_default_timeout(350)
+        page.set_default_timeout(3000)
         page.goto(website + "/replay.html")
         try:
             yield page
