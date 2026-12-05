@@ -1,10 +1,14 @@
 import { answerDemoQuestion } from "../server/demo-assistant.js";
+import {
+  demoChatRequestSchema,
+  type DemoChatAnswer,
+  type DemoChatContext,
+} from "../src/demo/demo-chat-protocol.js";
 
 const maxBodyBytes = 4096;
-const maxMessageLength = 600;
 let active = false;
 
-function reply(body: { reply: string } | { error: string }, status = 200) {
+function reply(body: DemoChatAnswer | { error: string }, status = 200) {
   return Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 }
 
@@ -14,7 +18,7 @@ export async function POST(request: Request) {
 
 export async function handleDemoChat(
   request: Request,
-  answerQuestion: (question: string) => Promise<string>,
+  answerQuestion: (question: string, context?: DemoChatContext) => Promise<DemoChatAnswer>,
 ) {
   const origin = request.headers.get("origin");
   if (origin && origin !== new URL(request.url).origin) {
@@ -29,7 +33,7 @@ export async function handleDemoChat(
   const decoder = new TextDecoder();
   let body = "";
   let bytes = 0;
-  let input: { message?: unknown } | null;
+  let input: unknown;
   try {
     for (;;) {
       const { done, value } = await reader.read();
@@ -45,10 +49,14 @@ export async function handleDemoChat(
   } catch {
     return reply({ error: "Не удалось прочитать сообщение." }, 400);
   }
-  const message = typeof input?.message === "string" ? input.message.trim() : "";
-  if (!message || message.length > maxMessageLength) {
+  const parsed = demoChatRequestSchema.safeParse(input);
+  if (!parsed.success) {
+    if (parsed.error.issues.some((issue) => issue.path[0] === "context")) {
+      return reply({ error: "Не удалось прочитать контекст диалога. Начните новый диалог." }, 400);
+    }
     return reply({ error: "Введите вопрос длиной до 600 символов." }, 400);
   }
+  const { message, context } = parsed.data;
   if (/\b(?:\d[ -]?){12,18}\d\b|\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/iu.test(message)) {
     return reply({ error: "Уберите персональные данные и повторите вопрос." }, 400);
   }
@@ -58,7 +66,7 @@ export async function handleDemoChat(
   }
   active = true;
   try {
-    return reply({ reply: await answerQuestion(message) });
+    return reply(await answerQuestion(message, context));
   } catch (error) {
     console.warn("demo-chat inference failed", error instanceof Error ? error.name : "unknown error");
     return reply({ error: "Чат временно недоступен. Попробуйте позже." }, 503);

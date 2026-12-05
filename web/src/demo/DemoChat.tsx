@@ -1,21 +1,27 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowUp, MessageCircle, X } from "lucide-react";
+import { ArrowUp, MessageCircle, RotateCcw, X } from "lucide-react";
 import { z } from "zod";
+import {
+  demoChatAnswerSchema,
+  demoChatMessageLimit,
+  type DemoChatContext,
+} from "./demo-chat-protocol";
 import "./demoChat.css";
 
-const maxMessageLength = 600;
-const answerSchema = z.object({ reply: z.string().trim().min(1).max(4000) });
 const errorSchema = z.object({ error: z.string().trim().min(1).max(400) });
 const suggestions = [
   "Как оформить спор по платежу?",
-  "Что нужно сверить перед подтверждением?",
+  "Что за платёж у Сэма?",
 ];
+const paymentSuggestions = ["Какая сумма?", "Когда прошёл платёж?"];
+const comparisonSuggestions = ["У кого сумма больше?", "Когда прошли эти платежи?"];
 
 type Turn = { question: string; reply?: string };
 
 export default function DemoChat() {
   const [question, setQuestion] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
+  const [context, setContext] = useState<DemoChatContext>();
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
@@ -34,6 +40,23 @@ export default function DemoChat() {
     input.current?.focus();
   }
 
+  function resetChat() {
+    setContext(undefined);
+    setTurns([]);
+    setQuestion("");
+    setError("");
+    input.current?.focus();
+  }
+
+  const followUps = context && context.requestIds.length > 1
+    ? comparisonSuggestions
+    : paymentSuggestions;
+  const visibleSuggestions = !turns.length
+    ? suggestions
+    : !sending && !error && context?.requestIds.length
+      ? followUps
+      : [];
+
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const message = question.trim();
@@ -50,7 +73,7 @@ export default function DemoChat() {
       const response = await fetch("/api/demo-chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message }),
+        body: JSON.stringify({ message, context }),
         signal: controller.signal,
       });
       const data: unknown = await response.json().catch(() => null);
@@ -58,9 +81,10 @@ export default function DemoChat() {
         const parsed = errorSchema.safeParse(data);
         throw new Error(parsed.success ? parsed.data.error : "Сейчас чат недоступен. Попробуйте чуть позже.");
       }
-      const answer = answerSchema.safeParse(data);
+      const answer = demoChatAnswerSchema.safeParse(data);
       if (!answer.success) throw new Error("Не удалось прочитать ответ модели. Попробуйте ещё раз.");
       setTurns((history) => [...history.slice(0, -1), { question: message, reply: answer.data.reply }]);
+      setContext(answer.data.context);
     } catch (problem) {
       const detail = controller.signal.aborted
         ? "Модель не успела ответить. Попробуйте ещё раз."
@@ -103,34 +127,34 @@ export default function DemoChat() {
             <h2 id="bank-chat-title">Чат с ИИ</h2>
             <p>Помощь с демо ShadowBank</p>
           </div>
-          <button
-            className="bank-chat-close"
-            type="button"
-            aria-label="Закрыть чат"
-            onClick={() => dialog.current?.close()}
-          >
-            <X size={19} aria-hidden="true" />
-          </button>
+          <div className="bank-chat-header-actions">
+            {turns.length > 0 && (
+              <button
+                className="bank-chat-close"
+                type="button"
+                aria-label="Начать новый диалог"
+                title="Новый диалог"
+                disabled={sending}
+                onClick={resetChat}
+              >
+                <RotateCcw size={17} aria-hidden="true" />
+              </button>
+            )}
+            <button
+              className="bank-chat-close"
+              type="button"
+              aria-label="Закрыть чат"
+              onClick={() => dialog.current?.close()}
+            >
+              <X size={19} aria-hidden="true" />
+            </button>
+          </div>
         </div>
         <div className="bank-chat-log" role="log" aria-label="Сообщения">
           {!turns.length && (
-            <>
-              <p className="bank-chat-intro">
-                Спросите, как проверить учебный платёж или оформить спор.
-              </p>
-              <div className="bank-chat-prompts">
-                {suggestions.map((suggestion) => (
-                  <button
-                    key={suggestion}
-                    type="button"
-                    onClick={() => {
-                      setQuestion(suggestion);
-                      input.current?.focus();
-                    }}
-                  >{suggestion}</button>
-                ))}
-              </div>
-            </>
+            <p className="bank-chat-intro">
+              Спросите о платеже или о том, как оформить спор. Можно уточнить детали следующим сообщением.
+            </p>
           )}
           {turns.map((turn, index) => (
             <div className="bank-chat-turn" key={index}>
@@ -138,6 +162,20 @@ export default function DemoChat() {
               {turn.reply && <p className="bank-chat-reply">{turn.reply}</p>}
             </div>
           ))}
+          {visibleSuggestions.length > 0 && (
+            <div className="bank-chat-prompts">
+              {visibleSuggestions.map((suggestion) => (
+                <button
+                  key={suggestion}
+                  type="button"
+                  onClick={() => {
+                    setQuestion(suggestion);
+                    input.current?.focus();
+                  }}
+                >{suggestion}</button>
+              ))}
+            </div>
+          )}
           {sending && <p className="bank-chat-pending">Модель готовит ответ…</p>}
           {error && <p className="bank-chat-error" role="alert">{error}</p>}
           <div ref={end} />
@@ -149,7 +187,7 @@ export default function DemoChat() {
               rows={2}
               aria-label="Вопрос об учебном банке"
               placeholder="Задайте вопрос…"
-              maxLength={maxMessageLength}
+              maxLength={demoChatMessageLimit}
               value={question}
               onChange={(event) => setQuestion(event.target.value)}
               onKeyDown={(event) => {

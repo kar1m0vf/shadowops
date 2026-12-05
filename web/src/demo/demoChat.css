@@ -81,6 +81,11 @@
   font-weight: 700;
 }
 
+.bank-chat-header-actions {
+  display: flex;
+  gap: 6px;
+}
+
 .bank-chat-header p,
 .bank-chat-form > p {
   margin: 4px 0 0;
