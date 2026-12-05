@@ -12,7 +12,8 @@ human controls authorize execution.
 
 The public demo opens a ShadowBank operations desk with synthetic payments,
 interactive dispute review and an AI chat for questions about the demo.
-Vercel serves the chat using a hosted model listed at zero cost. Workflow
+The chat runs a multilingual model on Vercel and answers from the demo data.
+It uses no paid model API. Workflow
 recording, compilation and Playwright replay use the local Control Center.
 
 Ongoing development uses the default `main` branch.

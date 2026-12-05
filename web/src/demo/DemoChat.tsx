@@ -40,7 +40,7 @@ export default function DemoChat() {
     if (!message || request.current) return;
 
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 30_000);
+    const timer = window.setTimeout(() => controller.abort(), 65_000);
     request.current = controller;
     setSending(true);
     setError("");
@@ -168,7 +168,7 @@ export default function DemoChat() {
               <ArrowUp size={19} aria-hidden="true" />
             </button>
           </div>
-          <p id="bank-chat-note">Не вводите личные данные. Сообщения обрабатывает облачная модель.</p>
+          <p id="bank-chat-note">ИИ отвечает по учебным данным. Не вводите личные сведения.</p>
         </form>
       </dialog>
     </>

@@ -4,6 +4,6 @@
   "buildCommand": "npm run build:demo",
   "outputDirectory": "dist",
   "functions": {
-    "api/demo-chat.ts": { "maxDuration": 30 }
+    "api/demo-chat.ts": { "maxDuration": 60 }
   }
 }

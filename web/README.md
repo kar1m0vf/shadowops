@@ -2,9 +2,10 @@
 
 [Public ShadowBank demo](https://shadowops-verified-demo.vercel.app/#interactive)
 includes a synthetic payments register, dispute review and the historical
-ShadowOps run. The chat uses `POST /api/demo-chat` on Vercel and project OIDC.
-It checks the model's zero price before forwarding questions. It reports
-unavailability when the free model or its quota is unavailable.
+ShadowOps run. The chat uses `POST /api/demo-chat` on Vercel. A multilingual
+MiniLM model matches questions to answers about the synthetic bank. The
+function loads pinned public model weights on a cold start and runs inference
+on Vercel. It uses no third-party inference account or API key.
 
 `npm run build:demo` builds the public interface. `npm run dev` and
 `npm run build` use the local Control Center. Vercel deploys from `web/`.
