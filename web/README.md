@@ -1,11 +1,15 @@
 # ShadowOps Control Center
 
-Public submission: [Archived Verified Demo — Read Only](https://shadowops-verified-demo.vercel.app).
-See [SUBMISSION.md](../docs/SUBMISSION.md) for the real evidence, demo instructions
-and limitations. `npm run dev` and `npm run build` retain local live mode;
-`npm run build:demo` builds the static archive with no live API hooks. Vercel
-deploys only `web/` using `vercel.json`. `web/public/demo/` contains the selected
-synthetic evidence; original private files remain under ignored `backend/data/`.
+[Public ShadowBank demo](https://shadowops-verified-demo.vercel.app/#interactive)
+includes a synthetic payments register, dispute review and the historical
+ShadowOps run. The chat uses `POST /api/demo-chat` on Vercel and project OIDC.
+It checks the model's zero price before forwarding questions. It reports
+unavailability when the free model or its quota is unavailable.
+
+`npm run build:demo` builds the public interface. `npm run dev` and
+`npm run build` use the local Control Center. Vercel deploys from `web/`.
+`public/demo/` contains the published evidence from the
+[hackathon submission](../docs/SUBMISSION.md).
 
 React + TypeScript + Vite, with the existing plum/lavender/off-white design. Recordings, compilation, human skill review and replay use real API calls. No production fixtures, simulated outcomes, API secrets or automatic approvals.
 

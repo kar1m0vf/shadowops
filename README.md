@@ -10,8 +10,10 @@ local decision auditing and explicit reconciliation for uncertain execution.
 The model interprets requests; trusted services supply facts and independent
 human controls authorize execution.
 
-The public demo includes the archived evidence and an interactive Guided Replay
-with synthetic data. Live AI and browser execution run locally.
+The public demo opens a ShadowBank operations desk with synthetic payments,
+interactive dispute review and an AI chat for questions about the demo.
+Vercel serves the chat using a hosted model listed at zero cost. Workflow
+recording, compilation and Playwright replay use the local Control Center.
 
 Ongoing development uses the default `main` branch.
 

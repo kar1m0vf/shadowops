@@ -1,100 +1,296 @@
 import { useEffect, useRef, useState } from "react";
+import { Check, CircleHelp, Info, Play } from "lucide-react";
 import type { Archive } from "./archive";
-import { requests, transactions, validateTransaction, createDispute, money, type Request, type Transaction, type Dispute } from "./syntheticBank";
+import {
+  createDispute, money, requests, transactions, validateTransaction,
+  type Dispute, type Request, type Transaction,
+} from "./syntheticBank";
 
-type Bank = { request?: Request; transaction?: Transaction; value: string; checked: boolean; view: string; dispute?: Dispute };
-const examples = ["Find Sam Rivera's transaction", "Check transaction TXN-81002", "Prepare a dispute for this transaction", "Show me what you are doing", "Run the approved workflow"];
-export default function GuidedSandbox({ archive }: { archive: Archive }) {
-  const current = useRef<Bank>({ value: "", checked: false, view: "Inbox" });
-  const [bank, setBank] = useState(current.current);
-  const [input, setInput] = useState("");
-  const [messages, setMessages] = useState(["Guided replay uses the saved AI-compiled skill. Choose an example below. No new AI inference runs here."]);
-  const [logs, setLogs] = useState<string[]>([]);
+const firstRequest = requests[1];
+const orderedRequests = [firstRequest, ...requests.filter((request) => request !== firstRequest)];
+const requestMessages: Record<string, string> = {
+  "REQ-1002": "Мой заказ в Harbor Books отменили, но платёж от 7 октября всё ещё в выписке. Прошу проверить списание и оформить спор.",
+  "REQ-1001": "В выписке есть платёж в Northstar Supplies от 6 октября. Я не узнаю эту покупку. Прошу проверить списание и оформить спор.",
+  "REQ-1003": "Хочу оспорить платёж на $75.00 с номером TXN-99999. Прошу проверить, есть ли такая транзакция в реестре.",
+};
+
+function Avatar({ name }: { name: string }) {
+  const initials = name.split(" ").map((part) => part[0]).join("");
+  return <span className="bank-avatar" aria-hidden="true">{initials}</span>;
+}
+
+function RequestStatus({ dispute }: { dispute?: Dispute }) {
+  return <span className={dispute ? "bank-status bank-status-success" : "bank-status"}>
+    {dispute ? "Спор оформлен" : "На проверке"}
+  </span>;
+}
+
+export default function GuidedSandbox({
+  archive,
+  page,
+}: {
+  archive: Archive | null;
+  page: "interactive" | "transactions";
+}) {
+  const [selected, setSelected] = useState(firstRequest);
+  const [value, setValue] = useState(firstRequest.transactionId);
+  const [transaction, setTransaction] = useState<Transaction>();
+  const [checked, setChecked] = useState(false);
+  const [disputes, setDisputes] = useState<Dispute[]>([]);
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<number | null>(null);
-  const [active, setActive] = useState("Ready");
-  const mounted = useRef(true);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  function update(patch: Partial<Bank>) { current.current = { ...current.current, ...patch }; setBank(current.current); }
-  function say(message: string) { setMessages(items => [...items, message]); }
-  function log(message: string) { setLogs(items => [...items, `${new Date().toLocaleTimeString()} · ${message}`]); setActive(message); }
-  function check() {
-    const state = current.current;
-    if (!state.request) throw new Error("Select a customer request first.");
-    const transaction = transactions.find(item => item.id === state.value);
-    update({ transaction, checked: false });
-    const validation = validateTransaction(state.request, transaction);
-    log(validation.message);
-    if (!validation.valid) throw new Error(validation.message);
-    return transaction!;
+  const [issue, setIssue] = useState("");
+  const [progress, setProgress] = useState("");
+  const [logs, setLogs] = useState<string[]>([]);
+  const mounted = useRef(false);
+  const dispute = disputes.find((item) => item.requestId === selected.id);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  function selectRequest(request: Request) {
+    if (busy || pending !== null || request.id === selected.id) return;
+    setSelected(request);
+    setValue(request.transactionId);
+    setTransaction(undefined);
+    setChecked(false);
+    setIssue("");
+    setProgress("");
   }
-  async function run(start = 0) {
-    setBusy(true);
+
+  function findPayment() {
+    const found = transactions.find((item) => item.id === value.trim().toUpperCase());
+    setTransaction(found);
+    setChecked(false);
+    const validation = validateTransaction(selected, found);
+    if (!found) throw new Error("Транзакция не найдена. Проверьте номер платежа.");
+    if (!validation.valid) throw new Error("Платёж не совпадает с данными обращения. Спор оформить нельзя.");
+    return found;
+  }
+
+  function checkPayment() {
+    setIssue("");
+    setProgress("");
     try {
-      if (!current.current.request) throw new Error("Choose a customer first; transaction_id is supplied by you, not inferred by AI.");
+      findPayment();
+      setChecked(true);
+    } catch (error) {
+      setIssue(error instanceof Error ? error.message : "Не удалось сверить платёж.");
+    }
+  }
+
+  async function runScenario(start = 0) {
+    if (!archive || busy) return;
+    setBusy(true);
+    setIssue("");
+    if (start === 0) setLogs([]);
+    try {
       for (let index = start; index < archive.confirmed_skill.skill.steps.length; index++) {
-        await new Promise(resolve => setTimeout(resolve, 450));
+        await new Promise((resolve) => setTimeout(resolve, 220));
         if (!mounted.current) return;
         const step = archive.confirmed_skill.skill.steps[index];
         const label = step.target?.label?.toLowerCase() ?? "";
-        setActive(`Step ${index + 1}: ${step.description}`);
-        if (step.action === "navigate") update({ view: "Inbox" });
-        else if (step.action === "fill") update({ value: current.current.value || current.current.request!.transactionId, checked: false });
-        else if (step.action === "set_checked") {
-          if (step.checked) check();
-          update({ checked: step.checked === true });
+        let result: string;
+
+        if (step.action === "navigate") {
+          result = "Открыто рабочее пространство";
+          setChecked(false);
+        } else if (step.action === "fill") {
+          result = "Подставлен номер транзакции " + value;
+        } else if (step.action === "set_checked") {
+          if (step.checked) findPayment();
+          setChecked(step.checked === true);
+          result = step.checked ? "Детали платежа сверены" : "Отметка проверки снята";
+        } else if (step.action === "click" && label.includes("investigate")) {
+          result = "Открыто обращение " + selected.id;
+        } else if (step.action === "click" && label.includes("search")) {
+          findPayment();
+          result = "Платёж найден и совпадает с обращением";
         } else if (step.action === "click" && label.includes("create dispute")) {
-          check(); update({ checked: true });
-          setPending(index); say("Paused before simulated case creation. Compare all four displayed fields and approve explicitly. No real bank data will change.");
-          log(`Step ${index + 1} · event ${step.source_event_id}: waiting for human approval`); return;
-        } else if (step.action === "click" && label.includes("search")) check();
-        else if (step.action === "click" && label.includes("investigate")) update({ view: "Investigation" });
-        else if (step.action === "click" && label.includes("back")) update({ view: "Inbox" });
-        else throw new Error(`Unsupported recorded action: ${step.action} / ${label}. Paused safely.`);
-        log(`Step ${index + 1} · event ${step.source_event_id}: ${step.description} — simulated`);
+          findPayment();
+          setChecked(true);
+          setPending(index);
+          setProgress("");
+          setLogs((items) => [...items, "Событие №" + step.source_event_id + " · Ожидается подтверждение"]);
+          return;
+        } else if (step.action === "click" && label.includes("back")) {
+          result = "Спор доступен в списке обращений";
+        } else {
+          throw new Error("Сценарий остановился на неизвестном шаге.");
+        }
+
+        setProgress(result);
+        setLogs((items) => [...items, "Событие №" + step.source_event_id + " · " + result]);
       }
-      say("Guided workflow completed in isolated browser state. The real archived result remains DSP-1002.");
-    } catch (error) { say(error instanceof Error ? error.message : "Paused safely."); log("Blocked / human input required"); }
-    finally { if (mounted.current) setBusy(false); }
+      setProgress("");
+    } catch (error) {
+      setIssue(error instanceof Error ? error.message : "Сценарий приостановлен.");
+      setProgress("");
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
   }
-  function command(text: string) {
-    if (busy || pending !== null) return;
-    setInput(""); say(`You: ${text}`);
-    try {
-      const normalized = text.trim().toLowerCase();
-      if (normalized === "run the approved workflow") { void run(); return; }
-      if (normalized === "show me what you are doing") { say(`${active}. Customer: ${current.current.request?.name ?? "not selected"}; transaction: ${current.current.transaction?.id ?? "not found"}. See the live timeline below.`); return; }
-      const customer = requests.find(item => normalized === `find ${item.name.toLowerCase()}'s transaction`);
-      if (customer) { update({ request: customer, value: customer.transactionId, transaction: undefined, checked: false, dispute: undefined, view: "Investigation" }); log(`Selected ${customer.name} / ${customer.customerId}`); check(); say("Transaction found. All four fields match the selected synthetic request."); return; }
-      const match = /^check transaction (txn-\d+)$/i.exec(text.trim());
-      if (match) {
-        const value = match[1].toUpperCase();
-        const request = current.current.request ?? requests.find(item => item.transactionId === value);
-        update({ request, value, view: "Investigation", dispute: undefined }); check(); say("Customer ID, transaction ID, amount and currency match."); return;
-      }
-      if (normalized === "prepare a dispute for this transaction") { check(); update({ checked: true }); setPending(-1); log("Prepared synthetic dispute; awaiting explicit approval"); say("Review the matching details, then approve the simulated write."); return; }
-      say("Unsupported command. Use the listed guided examples. Arbitrary URLs, code and external actions are disabled.");
-    } catch (error) { say(error instanceof Error ? error.message : "Blocked."); log("Validation blocked the action"); }
-  }
+
   function approve() {
+    if (pending === null || busy) return;
     try {
-      const state = current.current;
-      if (!state.request) throw new Error("Customer missing.");
-      const dispute = createDispute(state.request, state.transaction, state.checked, state.dispute ? [state.dispute] : []);
-      dispute.id = `SIM-${state.request.id.slice(4)}`;
-      update({ dispute, view: "Simulated confirmation" });
-      log(`Human approved simulated write: ${dispute.id} / ${dispute.transactionId}`);
-      say(`Simulated case ${dispute.id} created. No backend or real bank state changed.`);
-      const next = pending; setPending(null);
-      if (next !== null && next >= 0) void run(next + 1);
-    } catch (error) { say(error instanceof Error ? error.message : "Blocked."); }
+      const created = createDispute(selected, transaction, checked, disputes);
+      const simulated = { ...created, id: "SIM-" + created.id.slice(4) };
+      setDisputes((items) => [...items, simulated]);
+      setPending(null);
+      if (pending >= 0) {
+        setLogs((items) => [...items, "Оператор подтвердил " + simulated.id]);
+        void runScenario(pending + 1);
+      }
+    } catch {
+      setIssue("Не удалось оформить спор. Проверьте данные платежа.");
+    }
   }
-  const valid = bank.request ? validateTransaction(bank.request, bank.transaction) : null;
-  return <div className="feature-stack guided-demo">
-    <div className="notice"><strong>Interactive Sandbox — Guided Replay</strong><p>Deterministic commands drive isolated synthetic state using the real approved skill. No new inference, remote browser execution or real dispute creation. Archived proof remains available in Replay &amp; Result.</p></div>
-    <div className="guided-columns">
-      <section className="panel"><div className="panel-body"><h2>Talk to ShadowOps</h2><div className="guided-messages" aria-live="polite">{messages.map((message, index) => <p key={index}>{message}</p>)}</div><form onSubmit={event => { event.preventDefault(); command(input); }}><label htmlFor="guided-command">Guided command</label><input id="guided-command" value={input} onChange={event => setInput(event.target.value)} disabled={busy || pending !== null} maxLength={200} placeholder="Find Sam Rivera's transaction" /><button className="button primary" disabled={busy || pending !== null || !input.trim()}>Send command</button></form><div className="guided-examples">{examples.map(example => <button className="button secondary" key={example} disabled={busy || pending !== null} onClick={() => command(example)}>{example}</button>)}</div></div></section>
-      <section className="panel"><div className="panel-body"><h2>ShadowBank · Synthetic sandbox</h2><span className="badge">{bank.view}</span><p className="guided-active" role="status">{active}</p><div className="guided-examples">{requests.map(request => <button key={request.id} disabled={busy || pending !== null} className={`button ${bank.request?.id === request.id ? "primary" : "secondary"}`} onClick={() => { update({ request, value: request.transactionId, transaction: undefined, checked: false, dispute: undefined }); log(`Selected ${request.name}`); }}>{request.name}</button>)}</div>{bank.request && <><h3>{bank.request.name}</h3><p>{bank.request.message}</p><p>Request: {bank.request.customerId} · {bank.request.transactionId} · {money(bank.request.amountCents)} {bank.request.currency}</p></>}<label htmlFor="sandbox-transaction">Transaction ID · human input parameter</label><input id="sandbox-transaction" value={bank.value} disabled={busy || pending !== null} onChange={event => update({ value: event.target.value, transaction: undefined, checked: false, dispute: undefined })} /><button className="button secondary" disabled={busy || pending !== null} onClick={() => command(`Check transaction ${bank.value}`)}>Search transaction</button>{bank.transaction && <div className="guided-result"><h3>Found {bank.transaction.id}</h3><p>{bank.transaction.customerId} · {bank.transaction.merchant}</p><p>{money(bank.transaction.amountCents)} {bank.transaction.currency}</p><strong>{valid?.message}</strong></div>}<p><label><input type="checkbox" checked={bank.checked} readOnly /> Synthetic details verified: {String(bank.checked)}</label></p>{pending !== null && <div className="guided-approval"><h3>Human approval required</h3><p>Approve only this isolated simulated case. Check the customer, transaction, amount and currency above.</p><button className="button primary" onClick={approve}>Approve simulated dispute</button><button className="button secondary" onClick={() => { setPending(null); log("Human cancelled simulated write"); }}>Cancel</button></div>}{bank.dispute && <p className="guided-result"><strong>Simulated case {bank.dispute.id}</strong> · {bank.dispute.transactionId} · {money(bank.dispute.amountCents)} {bank.dispute.currency}</p>}</div></section>
-    </div><section className="panel"><div className="panel-body"><h2>Live action timeline · simulated</h2><p>Source skill: {archive.confirmed_skill.id}. Original event IDs accompany the executed graph.</p><ol aria-live="polite">{logs.map((item, index) => <li key={index}>{item}</li>)}</ol>{logs.length === 0 && <p>Waiting for a guided command.</p>}</div></section>
-  </div>;
+
+  if (page === "transactions") {
+    return (
+      <section className="bank-panel">
+        <h2 className="bank-panel-title">Реестр платежей</h2>
+        <div className="bank-table-scroll">
+          <table className="bank-table">
+            <thead><tr><th>Транзакция</th><th>Получатель</th><th>Клиент</th><th>Дата</th><th>Сумма</th></tr></thead>
+            <tbody>
+              {transactions.map((item) => (
+                <tr key={item.id}>
+                  <th scope="row">{item.id}</th>
+                  <td>{item.merchant}</td>
+                  <td>{item.customerId}</td>
+                  <td><time dateTime={item.date}>{item.date.split("-").reverse().join(".")}</time></td>
+                  <td className="bank-amount">{money(item.amountCents, item.currency)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <>
+      <div className="bank-workspace">
+        <section className="bank-panel bank-request-list">
+          <h2 className="bank-panel-title">Обращения</h2>
+          <div className="bank-table-scroll">
+            <table className="bank-table bank-request-table">
+              <thead><tr><th>Клиент</th><th>Идентификатор</th><th>Сумма</th><th>Статус</th></tr></thead>
+              <tbody>
+                {orderedRequests.map((request) => {
+                  const current = request.id === selected.id;
+                  return (
+                    <tr className={current ? "bank-row-selected" : undefined} key={request.id}>
+                      <th scope="row">
+                        <button
+                          className="bank-row-button"
+                          type="button"
+                          aria-pressed={current}
+                          disabled={busy || pending !== null}
+                          onClick={() => selectRequest(request)}
+                        >
+                          <Avatar name={request.name} />
+                          {request.name}
+                        </button>
+                      </th>
+                      <td className="bank-request-id">{request.id}</td>
+                      <td className="bank-amount">{money(request.amountCents, request.currency)}</td>
+                      <td><RequestStatus dispute={disputes.find((item) => item.requestId === request.id)} /></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <section className="bank-panel bank-request-detail">
+          <h2 className="bank-panel-title">Детали обращения</h2>
+          <div className="bank-detail-body">
+            <header className="bank-customer">
+              <Avatar name={selected.name} />
+              <h3>{selected.name}</h3>
+              <RequestStatus dispute={dispute} />
+            </header>
+            <p className="bank-customer-message">{requestMessages[selected.id] ?? selected.message}</p>
+            <form
+              className="bank-detail-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                checkPayment();
+              }}
+            >
+              <dl className="bank-detail-facts">
+                <div><dt>ID клиента</dt><dd>{selected.customerId}</dd></div>
+                <div>
+                  <dt><label htmlFor="bank-payment-id">Транзакция</label></dt>
+                  <dd>
+                    <input
+                      id="bank-payment-id"
+                      value={value}
+                      maxLength={25}
+                      disabled={busy || pending !== null || !!dispute}
+                      onChange={(event) => {
+                        setValue(event.target.value);
+                        setTransaction(undefined);
+                        setChecked(false);
+                        setIssue("");
+                        setProgress("");
+                      }}
+                      spellCheck={false}
+                      autoComplete="off"
+                    />
+                  </dd>
+                </div>
+                <div><dt>Валюта</dt><dd>{selected.currency}</dd></div>
+                <div><dt>Сумма</dt><dd>{money(selected.amountCents, selected.currency)}</dd></div>
+              </dl>
+              {issue && <p className="bank-inline-error" role="alert">{issue}</p>}
+              {checked && transaction && !dispute && (
+                <p className="bank-verified" role="status"><Check size={17} aria-hidden="true" /> Платёж найден · {transaction.merchant} · данные совпадают</p>
+              )}
+              {progress && <p className="bank-progress" role="status">{progress}</p>}
+              {dispute ? (
+                <div className="bank-confirmed" role="status"><Check size={20} aria-hidden="true" /><div><strong>Тестовый спор {dispute.id} оформлен</strong><p>{dispute.transactionId} · {money(dispute.amountCents, dispute.currency)} {dispute.currency}</p></div></div>
+              ) : pending !== null ? (
+                <div className="bank-approve">
+                  <p>Сверьте данные выше и подтвердите оформление тестового спора.</p>
+                  <button className="bank-button bank-button-primary" type="button" onClick={approve}>Подтвердить спор</button>
+                  <button className="bank-button bank-button-secondary" type="button" onClick={() => setPending(null)}>Отмена</button>
+                </div>
+              ) : (
+                <div className="bank-detail-actions">
+                  <button className="bank-button bank-button-primary" type="submit" disabled={busy || !value.trim()}>Найти платёж</button>
+                  <button className="bank-button bank-button-secondary bank-dispute-button" type="button" disabled={busy || !checked} onClick={() => setPending(-1)}>
+                    <span className="bank-step-icon" aria-hidden="true">2</span> Оформить спор
+                  </button>
+                </div>
+              )}
+            </form>
+          </div>
+        </section>
+      </div>
+      <div className="bank-workspace-note">
+        <span><Info size={20} aria-hidden="true" /> Демо использует синтетические данные.</span>
+        <button
+          className="bank-quiet-button"
+          type="button"
+          disabled={busy || pending !== null || !archive || !!dispute || !value.trim()}
+          onClick={() => void runScenario()}
+        >
+          <Play size={15} aria-hidden="true" /> Запустить сценарий
+        </button>
+      </div>
+      {logs.length > 0 && (
+        <details className="bank-panel bank-scenario-history">
+          <summary><CircleHelp size={18} aria-hidden="true" /> Ход сценария</summary>
+          <ol>{logs.map((line, index) => <li key={index}>{line}</li>)}</ol>
+        </details>
+      )}
+    </>
+  );
 }

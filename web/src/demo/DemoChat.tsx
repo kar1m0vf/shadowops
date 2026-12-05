@@ -1,0 +1,176 @@
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ArrowUp, MessageCircle, X } from "lucide-react";
+import { z } from "zod";
+import "./demoChat.css";
+
+const maxMessageLength = 600;
+const answerSchema = z.object({ reply: z.string().trim().min(1).max(4000) });
+const errorSchema = z.object({ error: z.string().trim().min(1).max(400) });
+const suggestions = [
+  "Как оформить спор по платежу?",
+  "Что нужно сверить перед подтверждением?",
+];
+
+type Turn = { question: string; reply?: string };
+
+export default function DemoChat() {
+  const [question, setQuestion] = useState("");
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+  const dialog = useRef<HTMLDialogElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const end = useRef<HTMLDivElement>(null);
+  const launcher = useRef<HTMLButtonElement>(null);
+  const request = useRef<AbortController | null>(null);
+
+  useEffect(() => () => request.current?.abort(), []);
+  useEffect(() => {
+    if (dialog.current?.open) end.current?.scrollIntoView({ block: "nearest" });
+  }, [turns, error, sending]);
+
+  function openChat() {
+    dialog.current?.showModal();
+    input.current?.focus();
+  }
+
+  async function send(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const message = question.trim();
+    if (!message || request.current) return;
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 30_000);
+    request.current = controller;
+    setSending(true);
+    setError("");
+    setTurns((history) => [...history.slice(-9), { question: message }]);
+    setQuestion("");
+    try {
+      const response = await fetch("/api/demo-chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message }),
+        signal: controller.signal,
+      });
+      const data: unknown = await response.json().catch(() => null);
+      if (!response.ok) {
+        const parsed = errorSchema.safeParse(data);
+        throw new Error(parsed.success ? parsed.data.error : "Сейчас чат недоступен. Попробуйте чуть позже.");
+      }
+      const answer = answerSchema.safeParse(data);
+      if (!answer.success) throw new Error("Не удалось прочитать ответ модели. Попробуйте ещё раз.");
+      setTurns((history) => [...history.slice(0, -1), { question: message, reply: answer.data.reply }]);
+    } catch (problem) {
+      const detail = controller.signal.aborted
+        ? "Модель не успела ответить. Попробуйте ещё раз."
+        : problem instanceof TypeError
+          ? "Не удалось связаться с чатом. Проверьте подключение."
+          : problem instanceof Error
+            ? problem.message
+            : "Не удалось получить ответ. Попробуйте позже.";
+      setError(detail);
+      setTurns((history) => history.slice(0, -1));
+      setQuestion((draft) => draft || message);
+    } finally {
+      window.clearTimeout(timer);
+      request.current = null;
+      setSending(false);
+    }
+  }
+
+  return (
+    <>
+      <button
+        ref={launcher}
+        className="bank-chat-launcher"
+        type="button"
+        aria-haspopup="dialog"
+        onClick={openChat}
+      >
+        <MessageCircle size={20} aria-hidden="true" />
+        Чат с ИИ
+      </button>
+      <dialog
+        ref={dialog}
+        className="bank-chat-dialog"
+        aria-labelledby="bank-chat-title"
+        aria-describedby="bank-chat-note"
+        onClose={() => launcher.current?.focus()}
+      >
+        <div className="bank-chat-header">
+          <div>
+            <h2 id="bank-chat-title">Чат с ИИ</h2>
+            <p>Помощь с демо ShadowBank</p>
+          </div>
+          <button
+            className="bank-chat-close"
+            type="button"
+            aria-label="Закрыть чат"
+            onClick={() => dialog.current?.close()}
+          >
+            <X size={19} aria-hidden="true" />
+          </button>
+        </div>
+        <div className="bank-chat-log" role="log" aria-label="Сообщения">
+          {!turns.length && (
+            <>
+              <p className="bank-chat-intro">
+                Спросите, как проверить учебный платёж или оформить спор.
+              </p>
+              <div className="bank-chat-prompts">
+                {suggestions.map((suggestion) => (
+                  <button
+                    key={suggestion}
+                    type="button"
+                    onClick={() => {
+                      setQuestion(suggestion);
+                      input.current?.focus();
+                    }}
+                  >{suggestion}</button>
+                ))}
+              </div>
+            </>
+          )}
+          {turns.map((turn, index) => (
+            <div className="bank-chat-turn" key={index}>
+              <p className="bank-chat-question">{turn.question}</p>
+              {turn.reply && <p className="bank-chat-reply">{turn.reply}</p>}
+            </div>
+          ))}
+          {sending && <p className="bank-chat-pending">Модель готовит ответ…</p>}
+          {error && <p className="bank-chat-error" role="alert">{error}</p>}
+          <div ref={end} />
+        </div>
+        <form className="bank-chat-form" onSubmit={(event) => void send(event)}>
+          <div className="bank-chat-compose">
+            <textarea
+              ref={input}
+              rows={2}
+              aria-label="Вопрос об учебном банке"
+              placeholder="Задайте вопрос…"
+              maxLength={maxMessageLength}
+              value={question}
+              onChange={(event) => setQuestion(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  event.currentTarget.form?.requestSubmit();
+                }
+              }}
+            />
+            <button
+              className="bank-chat-send"
+              type="submit"
+              disabled={!question.trim() || sending}
+              aria-label="Отправить вопрос"
+            >
+              <ArrowUp size={19} aria-hidden="true" />
+            </button>
+          </div>
+          <p id="bank-chat-note">Не вводите личные данные. Сообщения обрабатывает облачная модель.</p>
+        </form>
+      </dialog>
+    </>
+  );
+}

@@ -1,0 +1,244 @@
+.bank-chat-launcher,
+.bank-chat-dialog {
+  --chat-panel: var(--bank-surface, #17222d);
+  --chat-text: var(--bank-text, #f2f5f7);
+  --chat-muted: var(--bank-muted, #a3b2bf);
+  --chat-line: var(--bank-line, #2a3744);
+  --chat-accent: var(--bank-accent, #78dfbc);
+  --chat-right: max(20px, env(safe-area-inset-right));
+  --chat-bottom: max(20px, env(safe-area-inset-bottom));
+  color-scheme: dark;
+}
+
+.bank-chat-launcher {
+  position: fixed;
+  z-index: 20;
+  right: var(--chat-right);
+  bottom: var(--chat-bottom);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 17px;
+  min-height: 48px;
+  border: 1px solid var(--chat-accent);
+  border-radius: 9px;
+  background: #10231f;
+  color: var(--chat-text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 8px 26px #03080d38;
+}
+
+.bank-chat-launcher svg {
+  color: var(--chat-accent);
+}
+
+.bank-chat-launcher:hover {
+  background: #17332b;
+}
+
+.bank-chat-dialog {
+  position: fixed;
+  inset: auto var(--chat-right) var(--chat-bottom) auto;
+  width: min(390px, calc(100% - 40px));
+  max-width: none;
+  max-height: calc(100dvh - 40px);
+  height: min(490px, calc(100dvh - 40px));
+  margin: 0;
+  padding: 0;
+  color: var(--chat-text);
+  background: var(--chat-panel);
+  border: 1px solid var(--chat-line);
+  border-radius: 12px;
+  box-shadow: 0 20px 70px #02060ab0;
+}
+
+.bank-chat-dialog[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.bank-chat-dialog::backdrop {
+  background: #03081055;
+}
+
+.bank-chat-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 18px 15px;
+  border-bottom: 1px solid var(--chat-line);
+}
+
+.bank-chat-header h2 {
+  margin: 0;
+  color: var(--chat-text);
+  font-size: 18px;
+  line-height: 1.25;
+  font-weight: 700;
+}
+
+.bank-chat-header p,
+.bank-chat-form > p {
+  margin: 4px 0 0;
+  color: var(--chat-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.bank-chat-close,
+.bank-chat-send {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 7px;
+  border: 1px solid var(--chat-line);
+  background: transparent;
+  color: var(--chat-text);
+  cursor: pointer;
+}
+
+.bank-chat-close:hover {
+  background: #253441;
+}
+
+.bank-chat-log {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px 18px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.bank-chat-log p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.bank-chat-intro {
+  color: var(--chat-muted);
+}
+
+.bank-chat-prompts {
+  display: grid;
+  gap: 7px;
+  justify-content: start;
+  margin-top: 14px;
+}
+
+.bank-chat-prompts button {
+  padding: 7px 9px;
+  font: inherit;
+  font-size: 13px;
+  border: 1px solid var(--chat-line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--chat-accent);
+  cursor: pointer;
+  text-align: left;
+}
+
+.bank-chat-prompts button:hover {
+  background: #1d3b34;
+}
+
+.bank-chat-turn {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.bank-chat-question,
+.bank-chat-reply {
+  width: fit-content;
+  max-width: 95%;
+  padding: 8px 11px;
+  border-radius: 8px;
+}
+
+.bank-chat-turn .bank-chat-question {
+  justify-self: end;
+  color: #e5f8f1;
+  background: #23473e;
+}
+
+.bank-chat-turn .bank-chat-reply {
+  color: var(--chat-text);
+  background: #101a24;
+  border: 1px solid var(--chat-line);
+}
+
+.bank-chat-log .bank-chat-pending {
+  color: var(--chat-muted);
+  font-size: 13px;
+}
+
+.bank-chat-log .bank-chat-error {
+  color: #ffcba4;
+  font-size: 13px;
+}
+
+.bank-chat-form {
+  padding: 12px 16px 14px;
+  border-top: 1px solid var(--chat-line);
+}
+
+.bank-chat-compose {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+}
+
+.bank-chat-compose textarea {
+  width: 100%;
+  min-height: 48px;
+  margin: 0;
+  padding: 8px 10px;
+  resize: none;
+  background: #101a24;
+  border: 1px solid var(--chat-line);
+  border-radius: 7px;
+  color: var(--chat-text);
+  font: inherit;
+  font-size: 14px;
+}
+
+.bank-chat-compose textarea::placeholder {
+  color: var(--chat-muted);
+}
+
+.bank-chat-send {
+  background: var(--chat-accent);
+  border: 0;
+  color: #10231f;
+}
+
+.bank-chat-send:disabled {
+  opacity: .5;
+  cursor: default;
+}
+
+.bank-chat-dialog :focus-visible,
+.bank-chat-launcher:focus-visible {
+  outline: 2px solid var(--chat-accent);
+  outline-offset: 3px;
+}
+
+@media (max-width: 520px) {
+  .bank-chat-launcher,
+  .bank-chat-dialog {
+    --chat-right: max(12px, env(safe-area-inset-right));
+    --chat-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+
+  .bank-chat-dialog {
+    width: calc(100% - 24px);
+    max-height: calc(100dvh - 24px);
+  }
+}

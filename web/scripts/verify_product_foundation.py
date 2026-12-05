@@ -87,13 +87,13 @@ def main():
         archive.on('console',lambda message:errors.append(message.text) if message.type=='error' else None)
         archive.on('request',lambda request:archive_calls.append(request.url) if '/api/' in request.url or ':8000' in request.url or ':11434' in request.url or '/health' in request.url else None)
         archive.goto(args.archive+'/#replay')
-        archive.get_by_role('heading',name='Sam Rivera replay — verified final result',exact=True).wait_for()
+        archive.get_by_role('heading',name='Проверенный спор DSP-1002',exact=True).wait_for()
         assert archive.locator('.replay-timeline li').count()==14
         assert archive.get_by_role('button',name='Agent Chat',exact=True).count()==0
         checks.extend(['historical DSP-1002 archive and all 14 attempts preserved','Agent Chat absent from archive build'])
-        archive.get_by_role('button',name='Interactive Sandbox',exact=True).click()
-        archive.get_by_role('button',name="Find Sam Rivera's transaction",exact=True).click()
-        archive.get_by_role('heading',name='Found TXN-81002',exact=True).wait_for()
+        archive.get_by_role('link',name='Споры по платежам',exact=True).click()
+        archive.get_by_role('button',name='Найти платёж',exact=True).click()
+        archive.get_by_text('Платёж найден',exact=False).wait_for()
         checks.append('existing guided synthetic replay remains functional')
         archive.set_viewport_size({'width':390,'height':844})
         assert archive.evaluate('document.documentElement.scrollWidth<=innerWidth')

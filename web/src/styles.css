@@ -73,7 +73,13 @@ body {
   margin: 0;
 }
 
-/* Local product foundation; public archive components are unchanged. */
+html[data-shadow-bank] {
+  color: #edf3f7;
+  background: #101821;
+  color-scheme: dark;
+}
+
+/* Local Control Center. */
 .agent-chat select,.approval-box select{display:block;width:100%;max-width:100%;padding:11px;margin-top:8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text);font:inherit}
 .agent-chat .two-column{align-items:start;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}
 .agent-chat .panel,.agent-chat .panel-body,.chat-turn{min-width:0;overflow-wrap:anywhere}
