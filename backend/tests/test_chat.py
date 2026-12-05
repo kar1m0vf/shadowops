@@ -125,13 +125,33 @@ def test_real_provider_protocol_with_isolated_http_transport(replay_api):
         body=json.loads(request.content)
         assert body['response_format']['json_schema']['name']=='chat_intent'
         assert body['max_tokens']==256
+        assert request.extensions['timeout']['read']==120
         return httpx.Response(200,json={'choices':[{'finish_reason':'stop','message':{'content':'{"intent":"capabilities"}'}}]})
     provider=OllamaCompatibleProvider('http://127.0.0.1:11434/v1','test-placeholder','fixture-model',transport=httpx.MockTransport(upstream))
     response=chat(replay_api,provider)
     assert response.status_code==200
     status=replay_api[0].get('/api/chat/status').json()
     assert status['ai']=='ready' and status['location']=='local'
+    assert 'first reply may take longer' in status['detail']
+    assert provider.timeout_seconds==300
     assert len(requests)==2
+
+@pytest.mark.parametrize('provider_class,base_url,timeout', [
+    (OllamaCompatibleProvider,'http://127.0.0.1:11434/v1',120),
+    (OpenAICompatibleProvider,'https://provider.example/v1',60),
+])
+def test_chat_timeout_stays_bounded_and_does_not_resend(replay_api,provider_class,base_url,timeout):
+    requests=[]
+
+    def upstream(request):
+        requests.append(request)
+        raise httpx.ReadTimeout('test-only timeout',request=request)
+
+    provider=provider_class(base_url,'test-placeholder','fixture-model',transport=httpx.MockTransport(upstream))
+    response=chat(replay_api,provider)
+    assert response.status_code==504
+    assert len(requests)==1
+    assert requests[0].extensions['timeout']['read']==timeout
 
 def test_chat_body_size_limit_precedes_inference(replay_api):
     client,app,*_=replay_api

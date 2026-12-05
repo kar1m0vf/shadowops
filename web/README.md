@@ -9,7 +9,7 @@ synthetic evidence; original private files remain under ignored `backend/data/`.
 
 React + TypeScript + Vite, with the existing plum/lavender/off-white design. Recordings, compilation, human skill review and replay use real API calls. No production fixtures, simulated outcomes, API secrets or automatic approvals.
 
-For the integrated checkout on `feat/integration`, use [the complete system startup and demo guide](../docs/integration.md). SO-INT-007 verified this UI against the existing populated backend database: recording, real AI draft, confirmed skill, parameterized preflight and completed replay logs. Fresh compilation, confirmation and replay mutations were not performed during integration.
+Use `main` and follow the [local startup guide](../docs/LOCAL_AI_CHAT.md). The [integration report](../docs/integration.md) records the checks performed against an existing database with a recording, real AI draft, confirmed skill, parameterized preflight and completed replay logs.
 
 ## Windows PowerShell
 
@@ -33,9 +33,9 @@ $apiContract = Invoke-RestMethod 'http://127.0.0.1:5174/openapi.json'
 $apiContract.paths.PSObject.Properties.Name
 ```
 
-The integrated **replay backend** must already be running on loopback port 8000 with the existing recordings/database and provider configuration. See [the integration guide](../docs/integration.md) for exact commands. Use one backend worker without reload while replaying.
+Start the **backend** on loopback port 8000 with the local database and provider configuration. Use one backend worker without reload while replaying. [Backend startup commands](../docs/LOCAL_AI_CHAT.md)
 
-The Control Center uses **5174**, with `strictPort`; ShadowBank remains **5173**. `/api`, `/health` and `/openapi.json` proxy to `http://127.0.0.1:8000`. For requests originating from this local UI (`http://127.0.0.1:5174` or `http://localhost:5174`), the API proxy forwards the backend origin, as required by its loopback-only replay policy. Other supplied origins remain unchanged and are rejected by that policy. Keep this dev proxy on loopback; it is not authentication for a public deployment.
+The Control Center uses **5174** with `strictPort`. ShadowBank runs on **5173**. `/api`, `/health` and `/openapi.json` proxy to `http://127.0.0.1:8000`. The proxy substitutes the backend origin for `http://127.0.0.1:5174` and `http://localhost:5174`. Keep the proxy on loopback so the local API can enforce its same-origin policy.
 
 Health must return `{"status":"ok","service":"shadowops-backend"}`. Health is not proof of active recording, available compiler credentials or replay success. It refreshes every 30 seconds. If FastAPI is absent, the UI reports **Backend unavailable** and preserves actionable API errors.
 

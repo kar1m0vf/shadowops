@@ -31,6 +31,7 @@ class ReplayManager:
     def __init__(self, database_path, policy):
         self.path, self.policy = database_path, policy
         self.lock = threading.RLock()
+        self.cancellation_lock = threading.Lock()
         self.active = None
         self.signal = threading.Event()
         self.stopped = threading.Event()
@@ -84,9 +85,10 @@ class ReplayManager:
                                   step_contexts=request.step_contexts, approved_steps=request.approved_steps,
                                   status="pending", created_at=now(), skill_version=skill_identity(saved.skill), browser_started=False)
             self.request = request.model_copy(deep=True)
-            self.active = record
-            self.signal.clear()
-            self.stopped.clear()
+            with self.cancellation_lock:
+                self.active = record
+                self.signal = threading.Event()
+                self.stopped = threading.Event()
             self.human_verified, self.acknowledged = set(), set()
             self.outcome_verified = False
             self.executor = None
@@ -156,23 +158,27 @@ class ReplayManager:
             return record.model_copy(deep=True)
 
     def stop(self, replay_id=None):
-        # Signal before acquiring the state lock. An in-flight action may finish,
-        # but subsequent dispatch and approvals are fenced immediately.
-        if replay_id and (not self.active or self.active.id != replay_id or self.active.status not in ("pending", "running", "paused")):
-            raise ValueError("Replay is not active in this process.")
-        if not self.active or self.active.status not in ("pending", "running", "paused"):
-            return
-        # Cancellation is fail-safe even if audit storage becomes unavailable.
-        self.stopped.set()
-        self.signal.set()
-        action = ActionRequest(action="replay.stop", actor="human_control", execution_id=self.active.id,
-            skill_id=self.active.skill_id, skill_version=self.active.skill_version)
+        # Keep target selection and signaling atomic with run replacement.
+        # Signal before state locking or audit so storage cannot delay cancellation.
+        with self.cancellation_lock:
+            record = self.active
+            if not record or (replay_id and record.id != replay_id) or record.status not in ("pending", "running", "paused"):
+                if replay_id:
+                    raise ValueError("Replay is not active in this process.")
+                return
+            self.stopped.set()
+            self.signal.set()
+        action = ActionRequest(action="replay.stop", actor="human_control", execution_id=record.id,
+            skill_id=record.skill_id, skill_version=record.skill_version)
         decision = self.kernel.authorize(action, ApprovalEvidence(human_control=True))
         if decision.decision != "allow":
             raise ValueError("Safety policy denied stop control.")
         with self.lock:
-            self.active.stop_requested = True
-            self.save(self.active)
+            # The worker may have persisted cancellation and the operator may
+            # already have reconciled this run while authorization was recorded.
+            if not record.stop_requested:
+                record.stop_requested = True
+                self.save(record)
 
     def reconcile(self, replay_id, changes):
         with self.lock:
@@ -212,9 +218,9 @@ class ReplayManager:
             except PlaywrightError:
                 reason += " Review screenshot unavailable; inspect the visible browser."
         with self.lock:
+            self.signal.clear()
             if self.stopped.is_set():
                 raise ExecutionFailure("Replay stopped by human/backend shutdown.")
-            self.signal.clear()
             self.active.status = "paused"
             self.active.current_step = number
             self.active.pause_reason = reason
@@ -344,9 +350,10 @@ class ReplayManager:
                                    "Browser steps finished. Inspect the visible app, verification logs and every saved success condition; explicitly submit outcome_verified=true only if all are satisfied.")
                     self.log(len(saved.skill.steps) + 1, "verify_outcome", None, "succeeded", "Human explicitly verified all saved success conditions.")
                     with self.lock:
-                        if self.stopped.is_set():
-                            raise ExecutionFailure("Replay stopped before final completion.")
-                        self.active.status = "completed"
+                        with self.cancellation_lock:
+                            if self.stopped.is_set():
+                                raise ExecutionFailure("Replay stopped before final completion.")
+                            self.active.status = "completed"
                         self.active.outcome_verified = True
                         self.active.pause_reason = None
                         self.save(self.active)
@@ -358,14 +365,16 @@ class ReplayManager:
         except Exception as error:
             with self.lock:
                 self.unknown_if_dispatched()
-                self.active.status = "failed"
-                if self.stopped.is_set():
-                    self.active.stop_requested = True
-                    action = ActionRequest(action="replay.stop", actor="human_control", execution_id=self.active.id,
-                        skill_id=self.active.skill_id, skill_version=self.active.skill_version)
-                    self.audit.append(action, self.kernel.decide(action, ApprovalEvidence(human_control=True)),
-                        "cancelled", "unknown" if self.active.reconciliation_required else "not_verified", "execution_cancelled")
+                with self.cancellation_lock:
+                    self.active.status = "failed"
+                    cancelled = self.stopped.is_set()
+                self.active.stop_requested = self.active.stop_requested or cancelled
                 self.active.outcome_verified = False
                 self.active.error = str(error) if isinstance(error, ExecutionFailure) else "Replay worker failed (" + type(error).__name__ + "). Inspect local configuration/browser installation; no retry was made."
                 self.active.pause_reason = None
                 self.save(self.active)
+                if cancelled:
+                    action = ActionRequest(action="replay.stop", actor="human_control", execution_id=self.active.id,
+                        skill_id=self.active.skill_id, skill_version=self.active.skill_version)
+                    self.audit.append(action, self.kernel.decide(action, ApprovalEvidence(human_control=True)),
+                        "cancelled", "unknown" if self.active.reconciliation_required else "not_verified", "execution_cancelled")

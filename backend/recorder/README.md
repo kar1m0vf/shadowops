@@ -21,7 +21,7 @@ $env:PLAYWRIGHT_BROWSERS_PATH = '0'
 .\.venv\Scripts\python.exe -m playwright install chromium
 ```
 
-Expect branch `feat/recorder` and Python `3.11.x`. Virtual environment creation
+Use `main` and Python `3.11.x`. Virtual environment creation
 is usually silent. Pip prints `Successfully installed ...` or
 `Requirement already satisfied ...`. Playwright downloads Chromium and prints
 its installation location inside `.venv`. No environment activation is needed.
@@ -148,9 +148,10 @@ allowed browser origins, and optional value allowlist. The supplied policy is:
 An allowed origin permits paths on that origin. `localhost` and `127.0.0.1`
 are distinct: add the exact origin you need. Configured hosts must be explicit
 loopback hosts; wildcards, remote hosts and URL credentials are rejected. HTTP(S)
-requests and WebSockets to other origins are blocked. Service workers are blocked
-so they cannot bypass request routing. External resources may consequently fail
-to load; use self-contained local test sites.
+requests and WebSockets to other origins are blocked. Open an allowed page by
+its final URL because HTTP redirects are blocked. Service workers are blocked
+so they cannot bypass request routing. Use self-contained local test sites for
+pages that load additional resources.
 
 Only the explicit synthetic Transaction ID field is permitted by the supplied
 configuration, on exactly `http://127.0.0.1:5173`. The implementation does not

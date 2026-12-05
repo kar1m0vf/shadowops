@@ -1,5 +1,6 @@
 import json
 import sqlite3
+from functools import partial
 
 import pytest
 from fastapi.testclient import TestClient
@@ -8,9 +9,12 @@ import main
 from main import create_app
 
 
+loopback_client = partial(TestClient, base_url="http://127.0.0.1:8000", client=("127.0.0.1", 50000))
+
+
 @pytest.fixture
 def client(tmp_path):
-    with TestClient(create_app(tmp_path / "events.sqlite3", development=True)) as client:
+    with loopback_client(create_app(tmp_path / "events.sqlite3", development=True)) as client:
         yield client
 
 
@@ -37,7 +41,7 @@ def test_health(client):
 
 def test_recording_order_session_isolation_and_persistence(tmp_path):
     database_path = tmp_path / "events.sqlite3"
-    with TestClient(create_app(database_path, development=False)) as client:
+    with loopback_client(create_app(database_path, development=False)) as client:
         first = client.post("/api/events", json=event())
         # An earlier timestamp must not change the order in which events were recorded.
         second = client.post(
@@ -55,7 +59,7 @@ def test_recording_order_session_isolation_and_persistence(tmp_path):
         assert client.get("/api/events/unknown-session").json() == []
 
     # Reopening the app uses the same SQLite file and retains the events.
-    with TestClient(create_app(database_path, development=False)) as restarted:
+    with loopback_client(create_app(database_path, development=False)) as restarted:
         assert restarted.get("/api/events/demo-session").json() == expected
 
 
@@ -67,6 +71,29 @@ def test_invalid_events_are_rejected_without_being_stored(client, invalid_field)
     assert response.status_code == 422
     assert response.json()["detail"][0]["loc"] == ["body", invalid_field]
     assert client.get("/api/events/demo-session").json() == []
+
+
+@pytest.mark.parametrize(("peer", "headers"), [
+    (("192.0.2.1", 50000), {}),
+    (("127.0.0.1", 50000), {"Host": "invalid.example"}),
+    (("127.0.0.1", 50000), {"Origin": "http://localhost:5173"}),
+])
+def test_event_and_compiler_routes_require_local_access(tmp_path, peer, headers):
+    app = create_app(tmp_path / "events.sqlite3", development=True)
+    with loopback_client(app, client=peer, headers=headers) as client:
+        assert client.post("/api/events", json=event()).status_code == 403
+        assert client.get("/api/events/demo-session").status_code == 403
+        assert client.post("/api/skills/compile", json={
+            "session_id": "demo-session", "task_description": "Record fixture state",
+        }).status_code == 403
+        assert client.get("/api/skills/example").status_code == 403
+        assert client.get("/api/skill-drafts/example").status_code == 403
+        assert client.post("/api/skill-drafts/example/confirm", json={}).status_code == 403
+
+    with loopback_client(app, headers={"Origin": "http://127.0.0.1:8000"}) as local:
+        assert local.get("/api/events/demo-session").json() == []
+        assert local.post("/api/events", json=event()).status_code == 201
+        assert local.get("/api/skills/example").status_code == 404
 
 
 def test_development_cors_only_allows_local_frontend(client):
@@ -114,7 +141,7 @@ def test_legacy_stored_events_and_new_boolean_state_remain_compatible(tmp_path):
     legacy['target']['tag'] = 'input'
     legacy['target']['role'] = 'checkbox'
     legacy['value'] = 'true'  # Earlier recordings used strings; preserve them verbatim.
-    with TestClient(create_app(database_path)) as client:
+    with loopback_client(create_app(database_path)) as client:
         with sqlite3.connect(database_path) as connection:
             cursor = connection.execute(
                 'INSERT INTO events (session_id, payload) VALUES (?, ?)',

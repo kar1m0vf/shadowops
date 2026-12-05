@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import FastAPI, Path as PathParameter, Request, status
+from fastapi import Depends, FastAPI, Path as PathParameter, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
@@ -19,7 +19,7 @@ from storage import database_connection, load_events
 from compiler.provider import LLMProvider
 from compiler.routes import compiler_router, initialize_compiler_storage
 from replay.policy import ReplayPolicy
-from replay.routes import replay_router
+from replay.routes import local_client, replay_router
 from replay.runner import ReplayManager, initialize_replay_storage
 from safety.audit import initialize_audit_storage
 from safety.models import ActionRequest
@@ -71,7 +71,9 @@ def create_app(
                 replay_manager.thread.join(timeout=10)
 
     application = FastAPI(title="ShadowOps Backend", lifespan=lifespan)
-    application.include_router(compiler_router(database_path, llm_provider))
+    application.include_router(
+        compiler_router(database_path, llm_provider), dependencies=[Depends(local_client)]
+    )
     application.include_router(replay_router(database_path, replay_manager))
     application.state.replay_manager = replay_manager
     chat_service = ChatService(database_path, replay_manager, llm_provider)
@@ -130,7 +132,8 @@ def create_app(
         return {"status": "ok", "service": "shadowops-backend"}
 
     @application.post(
-        "/api/events", response_model=RecordedEvent, status_code=status.HTTP_201_CREATED
+        "/api/events", response_model=RecordedEvent, status_code=status.HTTP_201_CREATED,
+        dependencies=[Depends(local_client)],
     )
     def record_event(event: BrowserEvent) -> RecordedEvent:
         with database_connection(database_path) as connection:
@@ -141,7 +144,10 @@ def create_app(
             event_id = cursor.lastrowid
         return RecordedEvent(id=event_id, **event.model_dump())
 
-    @application.get("/api/events/{session_id}", response_model=list[RecordedEvent])
+    @application.get(
+        "/api/events/{session_id}", response_model=list[RecordedEvent],
+        dependencies=[Depends(local_client)],
+    )
     def get_events(
         session_id: Annotated[str, PathParameter(min_length=1, max_length=128)],
     ) -> list[RecordedEvent]:

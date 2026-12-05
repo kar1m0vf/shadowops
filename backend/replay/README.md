@@ -4,7 +4,7 @@ The executor runs **confirmed** skills in visible Chromium. It uses the existing
 six `SkillStep` actions and recorded semantic locators, with no LLM calls, generated
 code, hidden example-value fallback or changes to the compiler/recorder API.
 
-Run everything on `feat/replay`. No new dependencies were added.
+Run these instructions from `main`.
 
 ## Install and run (Windows PowerShell)
 

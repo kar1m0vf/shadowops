@@ -69,7 +69,7 @@ def main():
                 page.get_by_label('Selected replay').select_option(replay_id)
                 page.get_by_role('button',name='Stop selected replay',exact=True).wait_for()
                 page.get_by_label('Message to configured AI').fill('Request stopping the selected active replay')
-                with page.expect_response(lambda response:response.url.endswith('/api/chat/messages'),timeout=70000) as ai:
+                with page.expect_response(lambda response:response.url.endswith('/api/chat/messages'),timeout=145000) as ai:
                     page.get_by_role('button',name='Send to AI',exact=True).click()
                 ai=ai.value;assert ai.status==200,ai.text()
                 ai_result=ai.json()

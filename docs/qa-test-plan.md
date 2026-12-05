@@ -9,7 +9,7 @@ Demonstrate Alex's workflow, then evaluate repetition with different data and fa
 From the repository root in Windows PowerShell:
 
 ```powershell
-git switch feat/qa
+git switch main
 cd sandbox
 npm ci
 npm run dev

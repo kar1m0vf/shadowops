@@ -13,7 +13,7 @@ def main():
     parsed=urlsplit(args.base_url)
     if parsed.hostname not in {'127.0.0.1','localhost','::1'} or parsed.scheme!='http' or parsed.username or parsed.query:
         parser.error('Smoke tests are restricted to local loopback HTTP.')
-    with httpx.Client(base_url=args.base_url,timeout=70,trust_env=False) as client:
+    with httpx.Client(base_url=args.base_url,timeout=145,trust_env=False) as client:
         status=client.get('/api/chat/status');status.raise_for_status();status=status.json()
         if status['ai']!='ready' or status['location']!='local':
             raise SystemExit('Real local model is not ready. No successful inference is claimed.')

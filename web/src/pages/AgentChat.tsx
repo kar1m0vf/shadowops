@@ -201,7 +201,11 @@ export function AgentChat({
             <span
               className={`badge ${model?.ai === "ready" ? "status-completed" : "status-paused"}`}
             >
-              {model ? `AI ${model.ai}` : "AI connection unknown"}
+              {model?.ai === "ready"
+                ? "Model listed"
+                : model
+                  ? `AI ${model.ai}`
+                  : "AI connection unknown"}
             </span>
             <span>{model?.model ?? "No configured model"}</span>
             <span className="badge">
@@ -301,7 +305,7 @@ export function AgentChat({
             </div>
             {busy && (
               <Loading>
-                Waiting for real AI interpretation (up to 60 seconds)…
+                Waiting for the configured model…
               </Loading>
             )}
             <form

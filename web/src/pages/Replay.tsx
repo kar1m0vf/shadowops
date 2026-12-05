@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Activity, Play, RefreshCw, Square } from "lucide-react";
 import type {
   SavedSkill,
@@ -54,6 +54,7 @@ export function Replay({
     request: ReplayInput;
     report: PreflightReport;
   } | null>(null);
+  const preparationRevision = useRef(0);
   const [replayId, setReplayId] = useState("");
   const [trackedId, setTrackedId] = useState("");
   const [record, setRecord] = useState<ReplayRecord | null>(null);
@@ -75,9 +76,7 @@ export function Replay({
       .then(async (data) => {
         const saved = await retrieveSkill(data.skill_id);
         if (controller.signal.aborted) return;
-        setSkill(saved);
-        setSkillId(saved.id);
-        invalidate();
+        loadSkill(saved);
         track(data);
         setRefreshKey((value) => value + 1);
       })
@@ -92,6 +91,7 @@ export function Replay({
     return () => controller.abort();
   }, [requestedReplay]);
   function invalidate() {
+    preparationRevision.current += 1;
     setPreflight(null);
     setApproved(false);
   }
@@ -366,9 +366,12 @@ export function Replay({
                 onClick={() =>
                   void run(async () => {
                     const input = request();
+                    const revision = preparationRevision.current;
                     setPreflight(null);
                     const report = await preflightReplay(input);
-                    setPreflight({ request: input, report });
+                    if (revision === preparationRevision.current) {
+                      setPreflight({ request: input, report });
+                    }
                   })
                 }
               >
@@ -492,9 +495,7 @@ export function Replay({
                 retrieveReplaySteps(id),
               ]);
               const saved = await retrieveSkill(data.skill_id);
-              setSkill(saved);
-              setSkillId(saved.id);
-              invalidate();
+              loadSkill(saved);
               track(data);
               setLogs(attempts);
               setRefreshKey((n) => n + 1);

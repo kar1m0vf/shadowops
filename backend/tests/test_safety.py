@@ -2,6 +2,7 @@
 import json
 import sqlite3
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
@@ -177,6 +178,44 @@ def test_stop_during_dispatched_write_requires_reconciliation(replay_api):
     with pytest.raises(ExecutionFailure): manager.attempt(4,'click',1,callback)
     assert manager.active.stop_requested and manager.active.result_state=='unknown'
     assert manager.active.reconciliation_required and not manager.active.outcome_verified
+
+def test_delayed_stop_audit_cannot_mark_the_next_replay(replay_api, monkeypatch):
+    client, app, _, _ = replay_api
+    manager = app.state.replay_manager
+    first_id = client.post('/api/replays', json=start_body(parameters={})).json()['id']
+    wait_for(client, first_id, 'paused', 0)
+    audit_started = threading.Event()
+    release_audit = threading.Event()
+    authorize = manager.kernel.authorize
+
+    def delay_first_stop(action_request, evidence=None, **kwargs):
+        if action_request.action == 'replay.stop' and action_request.execution_id == first_id:
+            audit_started.set()
+            assert release_audit.wait(15)
+        return authorize(action_request, evidence, **kwargs)
+
+    monkeypatch.setattr(manager.kernel, 'authorize', delay_first_stop)
+    first_worker = manager.thread
+    with ThreadPoolExecutor(max_workers=1) as requests:
+        stop = requests.submit(manager.stop, first_id)
+        try:
+            assert audit_started.wait(5)
+            assert manager.stopped.is_set()
+            first_worker.join(5)
+            assert not first_worker.is_alive()
+            response = client.post('/api/replays', json=start_body(parameters={}))
+            assert response.status_code == 202
+            second_id = response.json()['id']
+            wait_for(client, second_id, 'paused', 0)
+        finally:
+            release_audit.set()
+        stop.result(timeout=5)
+
+    assert manager.get(first_id).stop_requested
+    assert not manager.get(second_id).stop_requested
+    assert not manager.stopped.is_set()
+    assert not manager.audit.list(second_id)
+
 
 def test_production_executor_cannot_accidentally_skip_persistent_audit(browser_page,website):
     from replay.browser import BrowserExecutor

@@ -3,6 +3,7 @@
 import copy
 import json
 import sqlite3
+from functools import partial
 
 import httpx
 import pytest
@@ -12,6 +13,9 @@ from pydantic import ValidationError
 from main import create_app
 from compiler.models import SkillDraft
 from compiler.provider import CompilerError, OllamaCompatibleProvider, OpenAICompatibleProvider
+
+
+loopback_client = partial(TestClient, base_url="http://127.0.0.1:8000", client=("127.0.0.1", 50000))
 
 
 def seed_recording(client, *, missing_value=False):
@@ -86,7 +90,7 @@ class TestOnlyProvider:
 def compiled(tmp_path):
     path = tmp_path / "events.sqlite3"
     provider = TestOnlyProvider()
-    with TestClient(create_app(path, llm_provider=provider)) as client:
+    with loopback_client(create_app(path, llm_provider=provider)) as client:
         events = seed_recording(client)
         response = client.post("/api/skills/compile", json={
             "session_id": "test-recording", "task_description": "Review and save a reference",
@@ -139,7 +143,7 @@ def test_human_corrections_confirmation_and_persistence(compiled):
     assert client.post(f"/api/skill-drafts/{record['id']}/confirm",
                        json={"confirmed": True, "skill": corrected}).status_code == 409
     assert len(provider.payloads) == 1  # Review and retrieval never make an inference call.
-    with TestClient(create_app(path)) as restarted:
+    with loopback_client(create_app(path)) as restarted:
         assert restarted.get("/api/skills/" + saved["id"]).json() == saved
 
 
@@ -190,7 +194,7 @@ def test_invalid_model_output_is_rejected_without_saving(tmp_path, case):
         elif case == "coerced_boolean": draft["steps"][2]["checked"] = "true"
 
     path = tmp_path / "events.sqlite3"
-    with TestClient(create_app(path, llm_provider=TestOnlyProvider(mutate))) as client:
+    with loopback_client(create_app(path, llm_provider=TestOnlyProvider(mutate))) as client:
         seed_recording(client)
         response = client.post("/api/skills/compile", json={
             "session_id": "test-recording", "task_description": "Save the reference",
@@ -202,7 +206,7 @@ def test_invalid_model_output_is_rejected_without_saving(tmp_path, case):
 
 
 def test_unknown_input_value_requires_human_input(tmp_path):
-    with TestClient(create_app(tmp_path / "events.sqlite3", llm_provider=TestOnlyProvider())) as client:
+    with loopback_client(create_app(tmp_path / "events.sqlite3", llm_provider=TestOnlyProvider())) as client:
         seed_recording(client, missing_value=True)
         response = client.post("/api/skills/compile", json={
             "session_id": "test-recording", "task_description": "Save the reference",
@@ -247,7 +251,7 @@ def test_missing_llm_settings_are_explicit_and_never_fall_back(tmp_path, monkeyp
     monkeypatch.delenv(missing)
     original = OpenAICompatibleProvider.from_environment
     monkeypatch.setattr(OpenAICompatibleProvider, "from_environment", lambda: original(tmp_path / ".env"))
-    with TestClient(create_app(tmp_path / "events.sqlite3")) as client:
+    with loopback_client(create_app(tmp_path / "events.sqlite3")) as client:
         seed_recording(client)
         response = client.post("/api/skills/compile", json={
             "session_id": "test-recording", "task_description": "Review a reference",
@@ -318,7 +322,7 @@ def test_timeout_returns_explicit_error():
 
 
 def test_unknown_sessions_and_resources_return_404(tmp_path):
-    with TestClient(create_app(tmp_path / "events.sqlite3", llm_provider=TestOnlyProvider())) as client:
+    with loopback_client(create_app(tmp_path / "events.sqlite3", llm_provider=TestOnlyProvider())) as client:
         assert client.post("/api/skills/compile", json={"session_id": "absent", "task_description": "Review a reference"}).status_code == 404
         assert client.get("/api/skill-drafts/absent").status_code == 404
         assert client.get("/api/skills/absent").status_code == 404
@@ -338,7 +342,7 @@ def test_invalid_json_drafts_are_not_repaired_or_substituted(tmp_path, output):
         def generate(self, system_prompt, user_payload):
             return output
 
-    with TestClient(create_app(tmp_path / "events.sqlite3", llm_provider=InvalidResponseProvider())) as client:
+    with loopback_client(create_app(tmp_path / "events.sqlite3", llm_provider=InvalidResponseProvider())) as client:
         seed_recording(client)
         response = client.post("/api/skills/compile", json={
             "session_id": "test-recording", "task_description": "Review a reference",
@@ -348,7 +352,7 @@ def test_invalid_json_drafts_are_not_repaired_or_substituted(tmp_path, output):
 
 def test_recording_limit_never_silently_truncates_or_calls_provider(tmp_path):
     provider = TestOnlyProvider()
-    with TestClient(create_app(tmp_path / "events.sqlite3", llm_provider=provider)) as client:
+    with loopback_client(create_app(tmp_path / "events.sqlite3", llm_provider=provider)) as client:
         events = seed_recording(client)
         # Bulk insert through the same database format, without 500 unnecessary HTTP requests.
         repeated = {key: value for key, value in events[-1].items() if key != "id"}
@@ -369,7 +373,7 @@ def test_complete_http_provider_api_flow_with_test_only_transport(tmp_path):
         return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": content}}]})
     provider = OpenAICompatibleProvider("https://inference.example/v1", "test-only-key", "configured-test-model",
                                         transport=httpx.MockTransport(handler))
-    with TestClient(create_app(tmp_path / "events.sqlite3", llm_provider=provider)) as client:
+    with loopback_client(create_app(tmp_path / "events.sqlite3", llm_provider=provider)) as client:
         events = seed_recording(client)
         response = client.post("/api/skills/compile", json={
             "session_id": "test-recording", "task_description": "Review a reference",
@@ -402,7 +406,7 @@ def test_explicit_loopback_http_endpoints_use_real_provider_protocol(base_url):
 
 def test_ambiguous_targets_require_explicit_uncertainty(tmp_path):
     provider = TestOnlyProvider()
-    with TestClient(create_app(tmp_path / "events.sqlite3", llm_provider=provider)) as client:
+    with loopback_client(create_app(tmp_path / "events.sqlite3", llm_provider=provider)) as client:
         events = seed_recording(client)
         target = events[-1]["target"]
         target["selector"] = None
@@ -430,7 +434,7 @@ def test_legacy_recording_without_new_metadata_can_compile(tmp_path):
                 "success_conditions": [{"description": "Human checks that saving succeeded.",
                                         "requires_human_verification": True}],
             })
-    with TestClient(create_app(tmp_path / "events.sqlite3", llm_provider=LegacyTestProvider())) as client:
+    with loopback_client(create_app(tmp_path / "events.sqlite3", llm_provider=LegacyTestProvider())) as client:
         payload = {"session_id": "legacy", "timestamp": "2026-10-09T12:00:00Z",
                    "url": "http://127.0.0.1:5173/", "action": "click",
                    "target": {"tag": "button", "role": "button", "label": "Save", "selector": "#save"}}
@@ -495,7 +499,7 @@ def test_ollama_reasoning_drafts_use_the_same_schema_and_evidence_checks(tmp_pat
     provider = OllamaCompatibleProvider("http://127.0.0.1:11434/v1", "ollama", "configured-local-model",
                                        transport=httpx.MockTransport(handler))
     path = tmp_path / "events.sqlite3"
-    with TestClient(create_app(path, llm_provider=provider)) as client:
+    with loopback_client(create_app(path, llm_provider=provider)) as client:
         seed_recording(client)
         response = client.post("/api/skills/compile", json={
             "session_id": "test-recording", "task_description": "Review a reference",

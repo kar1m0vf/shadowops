@@ -49,10 +49,25 @@ class BrowserRecorder:
             raise
 
     async def _route(self, route):
-        if self.config.allows(route.request.url):
-            await route.continue_()
-        else:
+        if not self.config.allows(route.request.url):
             await route.abort('blockedbyclient')
+            return
+
+        # Match Replay's local-only policy: the browser can follow a redirect
+        # without calling the route handler again, so inspect a single hop.
+        try:
+            response = await route.fetch(max_redirects=0)
+        except PlaywrightError:
+            await route.abort('failed')
+            return
+
+        try:
+            if 300 <= response.status < 400 and 'location' in response.headers:
+                await route.abort('blockedbyclient')
+            else:
+                await route.fulfill(response=response)
+        finally:
+            await response.dispose()
 
     async def _websocket(self, route):
         url = route.url.replace('ws://', 'http://', 1).replace('wss://', 'https://', 1)

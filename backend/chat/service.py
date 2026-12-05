@@ -7,7 +7,7 @@ import httpx
 from fastapi import HTTPException
 from pydantic import ValidationError
 from compiler.models import SavedSkill
-from compiler.provider import OpenAICompatibleProvider, CompilerError
+from compiler.provider import CompilerError, OllamaCompatibleProvider, OpenAICompatibleProvider
 from replay.routes import load_skill
 from replay.policy import preflight
 from safety.models import ActionRequest
@@ -50,9 +50,10 @@ class ChatService:
     def active_provider(self):
         try:
             provider = self.provider or OpenAICompatibleProvider.from_environment()
-            # Chat timeout is bounded separately; do not mutate compiler configuration.
+            # Give Ollama time to load its model on the first request.
             provider = copy.copy(provider)
-            if isinstance(provider, OpenAICompatibleProvider): provider.timeout_seconds = 60
+            if isinstance(provider, OpenAICompatibleProvider):
+                provider.timeout_seconds = 120 if isinstance(provider, OllamaCompatibleProvider) else 60
             return provider
         except Exception:
             raise HTTPException(503, "AI unavailable: configure SHADOWOPS_LLM_PROVIDER, BASE_URL, API_KEY and MODEL; check the local model service.") from None
@@ -71,8 +72,13 @@ class ChatService:
             if response.status_code != 200 or len(response.content) > 256_000: raise ValueError()
             available = [item.get("id") for item in response.json()["data"] if isinstance(item, dict)]
             ready = provider.model in available
+            detail = "Configured model is missing from provider model list."
+            if ready:
+                detail = "The provider lists this model. Inference is checked when you send a message."
+                if isinstance(provider, OllamaCompatibleProvider):
+                    detail = "Ollama lists this model. The first reply may take longer while Ollama loads it."
             return {"backend":"ok", "ai":"ready" if ready else "unavailable", "model":provider.model,
-                    "location":location, "detail":"Configured model is available; inference is checked per message." if ready else "Configured model is missing from provider model list."}
+                    "location":location, "detail":detail}
         except Exception:
             return {"backend":"ok", "ai":"unavailable", "model":provider.model, "location":location,
                     "detail":"Provider connection/model-list check failed. No inference result is implied."}

@@ -64,9 +64,11 @@ inference on the computer. If an operator explicitly configures a remote
 OpenAI-compatible provider, that provider receives the current message and may
 have its own retention policy. The UI displays remote-provider location.
 
-Limits: 2000-character message, 16 KB HTTP request, 8 KB model output, one chat
-inference at a time, 60-second provider timeout, 65-second UI timeout, bounded
-catalog/results. Provider status uses a separate 3-second model-list check.
+Chat accepts messages up to 2000 characters, HTTP requests up to 16 KB and
+model output up to 8 KB. It handles one inference at a time and limits catalog
+and result sizes. Local Ollama has a 120-second provider timeout to allow initial
+model loading. Other providers have 60 seconds. The UI waits up to 140 seconds.
+Provider status uses a separate 3-second model-list check.
 There are no automatic inference retries. Missing credentials/model, connection
 failure, timeout, invalid JSON, unsupported intent, denied policy and missing
 context produce explicit errors/denials. No fallback AI or fabricated success
@@ -136,8 +138,8 @@ Expected backend: `Application startup complete`; Control Center:
 ## Reproduce the live chat
 
 1. Open `http://127.0.0.1:5174`. Agent Chat is primary navigation; verify Backend
-   connected and AI ready. Ready means model-list connectivity; the message must
-   still complete real inference.
+   connected and the Model listed badge. The provider lists the configured model.
+   Sending a message checks whether it can complete inference.
 2. Select an actual confirmed skill. Ask **Explain the selected confirmed skill**.
    Inspect the actual skill, variables and evidence in Workspace context.
 3. Select a real replay. Ask **What is the selected replay doing and why did it

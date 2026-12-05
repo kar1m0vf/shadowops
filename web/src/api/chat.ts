@@ -151,7 +151,7 @@ export async function sendChat(
         body: JSON.stringify(input),
         signal,
       },
-      65000,
+      140_000, // Allow local Ollama to load the model and the backend to respond.
     ),
   );
 }

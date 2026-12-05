@@ -116,10 +116,10 @@ closed. Auditing and a browser transaction are not an atomic operation.
 
 ## Local security limits and extension boundary
 
-New chat/safety APIs reuse the loopback client, Host and same-Origin guard from
-replay. Vite accepts only its exact local UI origins for proxy Origin rewriting.
-Use `127.0.0.1`, one Uvicorn worker and no public port forwarding. No new CORS
-origins, public listeners, deployments or cloud executor were added.
+Recording, compiler, replay, chat and safety routes check the loopback client,
+Host and Origin. Vite rewrites the Origin only for its configured local UI
+addresses. Recorder and replay block HTTP redirects, so configurations use final
+page URLs. Run with `127.0.0.1`, one Uvicorn worker and no public port forwarding.
 
 This is **not identity verification**. Trusted local programs can call local
 control APIs; local machine compromise is outside this boundary. Future identity

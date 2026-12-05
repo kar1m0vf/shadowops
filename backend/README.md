@@ -6,8 +6,8 @@ drafts for human review. Confirmed skills can be executed in a visible local
 browser with explicit click approval and outcome verification; see
 [Replay instructions](replay/README.md).
 
-For the integrated Control Center on `feat/integration`, see
-[the system startup and demo guide](../docs/integration.md).
+For the integrated Control Center on `main`, see
+[the local startup guide](../docs/LOCAL_AI_CHAT.md).
 
 See [compiler/README.md](compiler/README.md) to configure inference, compile an
 existing recording, review it, and save a confirmed skill using Swagger or PowerShell.
@@ -25,7 +25,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r .\requirements.txt
 ```
 
-Use `feat/integration` for the complete application. `python --version` must report `Python 3.11.x`
+Use `main` for the complete application. `python --version` must report `Python 3.11.x`
 (this machine has Python 3.11.9). Creating the virtual environment usually produces
 no output. Installation ends with `Successfully installed ...` or reports
 `Requirement already satisfied ...` if the packages are installed already.
@@ -55,10 +55,9 @@ at <http://127.0.0.1:8000/docs>; you can use **Try it out** there.
 SQLite creates `backend/data/events.sqlite3` automatically on startup. Events
 remain after a server restart. There is no separate database service to install.
 
-CORS allows exactly `http://localhost:5173` only when `SHADOWOPS_ENV` is
-`development`. If the variable is unset or has another value, CORS is disabled.
-To disable it in the same PowerShell window, stop the server, run
-`Remove-Item Env:SHADOWOPS_ENV -ErrorAction SilentlyContinue`, and restart the server.
+API requests require a loopback client and a loopback Host. If a browser sends
+an Origin header, that origin must match the backend address. Control Center at
+`http://127.0.0.1:5174` uses its local Vite proxy to reach the API.
 
 ## Check the API
 
@@ -120,8 +119,7 @@ Set-Location 'C:\Users\kar1m0vf\Desktop\shadowops-repo\backend'
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-Expected output ends with `152 passed, 1 warning` (the elapsed time varies). Install
-Chromium using the Teach Mode instructions below before running all tests. The
+Install Chromium using the Teach Mode instructions below before running all tests. The
 installed Starlette test client emits a deprecation warning about `httpx`;
 it does not cause a test failure. Tests cover health,
 recording order, session isolation, persistence, validation, local development

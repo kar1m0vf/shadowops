@@ -9,6 +9,8 @@ import threading
 import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -194,6 +196,30 @@ def test_default_policy_no_values_and_nonconfigured_origin_blocked(live_servers)
     assert all('value' not in event for event in events)
     assert 'UNAPPROVED_FIELD_CONTENT' not in json.dumps(events)
     assert all(event['url'].startswith(live_servers[0]) for event in events)
+
+
+@pytest.mark.parametrize(('status', 'headers', 'denied'), [
+    (302, {'location': '/second.html'}, True),
+    (304, {}, False),
+])
+def test_recorder_inspects_single_http_response_before_fulfilling(status, headers, denied):
+    config = RecorderConfig(allowed_origins=['http://127.0.0.1:5173'])
+    response = SimpleNamespace(status=status, headers=headers, dispose=AsyncMock())
+    route = SimpleNamespace(
+        request=SimpleNamespace(url=config.start_url),
+        fetch=AsyncMock(return_value=response), abort=AsyncMock(), fulfill=AsyncMock(),
+    )
+
+    asyncio.run(BrowserRecorder(config)._route(route))
+
+    route.fetch.assert_awaited_once_with(max_redirects=0)
+    response.dispose.assert_awaited_once()
+    if denied:
+        route.abort.assert_awaited_once_with('blockedbyclient')
+        route.fulfill.assert_not_awaited()
+    else:
+        route.fulfill.assert_awaited_once_with(response=response)
+        route.abort.assert_not_awaited()
 
 
 @pytest.mark.parametrize('origin', ['https://example.com', 'http://0.0.0.0:5173', 'http://127.0.0.1:5173/path', 'http://user:password@localhost:5173'])

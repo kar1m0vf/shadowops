@@ -15,12 +15,12 @@ from safety.policy import SafetyKernel
 
 def local_client(request: Request):
     if not request.client or request.client.host not in ("127.0.0.1", "::1"):
-        raise HTTPException(403, "Replay API is available only to loopback clients.")
+        raise HTTPException(403, "ShadowOps API is available only to loopback clients.")
     if request.url.hostname not in ("127.0.0.1", "localhost", "::1"):
         raise HTTPException(403, "Use the loopback backend address.")
     origin = request.headers.get("origin")
     if origin and origin.rstrip("/") != str(request.base_url).rstrip("/"):
-        raise HTTPException(403, "Cross-origin replay requests are forbidden. Use the backend Swagger UI or PowerShell.")
+        raise HTTPException(403, "Cross-origin local API requests are forbidden. Use Control Center or the backend Swagger UI.")
 
 
 def load_skill(path, skill_id):

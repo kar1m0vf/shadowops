@@ -43,7 +43,7 @@ def main():
         page.get_by_role('heading',name=skill['name'],exact=True).wait_for()
         checks.append('actual confirmed workflow selected')
         page.get_by_label('Message to configured AI').fill('Explain the selected confirmed skill')
-        with page.expect_response(lambda response:response.url.endswith('/api/chat/messages'),timeout=70000) as response:
+        with page.expect_response(lambda response:response.url.endswith('/api/chat/messages'),timeout=145000) as response:
             page.get_by_role('button',name='Send to AI',exact=True).click()
         response=response.value
         assert response.status==200,response.text()
@@ -56,7 +56,7 @@ def main():
         page.get_by_label('Selected replay').select_option(replay['id'])
         page.get_by_text('Outcome:',exact=False).filter(visible=True).first.wait_for()
         page.get_by_label('Message to configured AI').fill('What is the selected replay doing and why did it pause?')
-        with page.expect_response(lambda response:response.url.endswith('/api/chat/messages'),timeout=70000) as state:
+        with page.expect_response(lambda response:response.url.endswith('/api/chat/messages'),timeout=145000) as state:
             page.get_by_role('button',name='Send to AI',exact=True).click()
         state=state.value
         assert state.status==200,state.text()
