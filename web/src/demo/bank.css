@@ -691,3 +691,27 @@ html[data-build="demo"] {
 @media (max-width: 380px) {
   .bank-tools .bank-chat-launcher { min-inline-size: 44px; }
 }
+
+/* Keep the recorded replay and the operator's final action distinct. */
+.shadow-bank .bank-workflow-note { max-width: 68ch; text-wrap: pretty; }
+.shadow-bank .bank-workflow-note[data-phase="pending"] { color: var(--pending); }
+.shadow-bank .bank-workflow-note[data-phase="blocked"] { color: var(--error-text); }
+.shadow-bank .bank-decision h3 { scroll-margin-block-start: 16px; }
+.shadow-bank .bank-case .bank-customer-message { margin-bottom: 0; }
+.shadow-bank .bank-case-ask {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin: 2px 0 6px;
+  padding: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 550;
+}
+.shadow-bank .bank-case-ask:hover {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}

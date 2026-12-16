@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
-import { ArrowRight, Check, ChevronRight, CircleAlert, Clock3, FileCheck2, Play, Search } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ArrowDown, ArrowRight, Check, ChevronRight, CircleAlert, Clock3, FileCheck2, MessageCircle, Play, Search } from "lucide-react";
 import type { Archive } from "./archive";
+import type { DemoChatView } from "./demo-chat-protocol";
 import { dateLocale, localize, localizeNotice, type DemoLocale } from "./locale";
 import {
   createDispute, money, requests, transactions, validateTransaction,
@@ -9,6 +10,24 @@ import {
 
 const firstRequest = requests[1];
 const orderedRequests = [firstRequest, ...requests.filter((request) => request !== firstRequest)];
+const workflowText = {
+  en: {
+    intro: "Check a sample payment manually. Replay pauses for your confirmation.",
+    replay: "Replay recorded workflow",
+    waiting: "Waiting for your confirmation. No dispute has been created yet.",
+    review: "Review details",
+    decision: "Review sample dispute",
+    ask: "Ask about this case",
+  },
+  ru: {
+    intro: "Сверьте тестовый платёж вручную. Сценарий остановится перед подтверждением.",
+    replay: "Повторить записанный сценарий",
+    waiting: "Ждём вашего подтверждения. Спор ещё не оформлен.",
+    review: "Проверить детали",
+    decision: "Проверка тестового спора",
+    ask: "Спросить об обращении",
+  },
+};
 const requestMessages: Record<string, string> = {
   "REQ-1002": "Мой заказ в Harbor Books отменили, но платёж от 7 октября всё ещё в выписке. Прошу проверить списание и оформить спор.",
   "REQ-1001": "В выписке есть платёж в Northstar Supplies от 6 октября. Я не узнаю эту покупку. Прошу проверить списание и оформить спор.",
@@ -32,12 +51,17 @@ export default function GuidedSandbox({
   archive,
   archiveError,
   page,
+  onAskCase,
+  onViewChange,
 }: {
   locale: DemoLocale;
   archive: Archive | null;
   archiveError: string;
   page: "interactive" | "transactions";
+  onAskCase: (trigger: HTMLButtonElement) => void;
+  onViewChange: (view: DemoChatView) => void;
 }) {
+  const copy = workflowText[locale];
   const t = (key: Parameters<typeof localize>[1]) => localize(locale, key);
   const displayDate = (date: string) => new Intl.DateTimeFormat(dateLocale(locale), {
     dateStyle: "medium", timeZone: "UTC",
@@ -53,26 +77,36 @@ export default function GuidedSandbox({
   const [progress, setProgress] = useState("");
   const [logs, setLogs] = useState<string[]>([]);
   const mounted = useRef(false);
-  const decision = useRef<HTMLDivElement>(null);
+  const decisionHeading = useRef<HTMLHeadingElement>(null);
   const dispute = disputes.find((item) => item.requestId === selected.id);
+  const verified = checked && transaction && !issue;
+  // A manual review has index -1. The recorded replay can still be finishing
+  // its log after approval, when the simulated dispute already exists.
+  const phase: DemoChatView["phase"] = dispute ? "created"
+    : issue ? "blocked"
+    : pending !== null ? "pending"
+    : busy ? "running"
+    : verified ? "matched" : "review";
+
+  useLayoutEffect(() => {
+    // Only the selected fixture ID and phase cross into chat, never form input.
+    onViewChange({ requestId: selected.id as DemoChatView["requestId"], phase });
+  }, [onViewChange, selected.id, phase]);
 
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
 
-  // On a phone the receipt grows below the fold. Keep the next action in
-  // sight, but never scroll the queue on first paint or during playback.
-  useEffect(() => {
-    if (busy || dispute || (!checked && !issue) || !decision.current) return;
-    const bounds = decision.current.getBoundingClientRect();
-    if (bounds.height && bounds.bottom > window.innerHeight) {
-      decision.current.scrollIntoView({
-        block: "nearest",
-        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
-      });
-    }
-  }, [busy, checked, dispute, issue, pending]);
+  function reviewDecision() {
+    const heading = decisionHeading.current;
+    if (!heading || phase !== "pending") return;
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView({
+      block: "start",
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+    });
+  }
 
   function selectRequest(request: Request) {
     if (busy || pending !== null || request.id === selected.id) return;
@@ -163,7 +197,7 @@ export default function GuidedSandbox({
   }
 
   function approve() {
-    if (pending === null || busy) return;
+    if (pending === null || busy || !verified || dispute) return;
     try {
       const created = createDispute(selected, transaction, checked, disputes);
       const simulated = { ...created, id: "SIM-" + created.id.slice(4) };
@@ -205,7 +239,6 @@ export default function GuidedSandbox({
   }
 
   const locked = busy || pending !== null;
-  const verified = checked && transaction && !issue;
   const amount = money(selected.amountCents, selected.currency);
 
   return (
@@ -213,17 +246,27 @@ export default function GuidedSandbox({
       <header className="bank-heading">
         <div>
           <h1>{t("Споры по платежам")}</h1>
-          <p>{t("Тестовые данные. Сверьте платёж вручную или запустите сценарий.")}</p>
+          <p className="bank-workflow-note" data-phase={phase} role="status"
+            aria-live={phase === "blocked" ? "off" : "polite"} aria-atomic="true">
+            {phase === "pending" ? copy.waiting : phase === "blocked" ? localizeNotice(locale, issue) : copy.intro}
+          </p>
         </div>
-        <button
-          className="bank-button bank-button-secondary bank-run"
-          type="button"
-          disabled={locked || !archive || !!dispute || !value.trim()}
-          onClick={() => void runScenario()}
-        >
-          <Play size={15} fill="currentColor" aria-hidden="true" />
-          {t(busy ? "Выполняется…" : "Запустить сценарий")}
-        </button>
+        {phase === "pending" ? (
+          <button type="button" className="bank-button bank-button-primary bank-review"
+            aria-controls="bank-decision" onClick={reviewDecision}>
+            {copy.review} <ArrowDown size={16} aria-hidden="true" />
+          </button>
+        ) : (
+          <button
+            className="bank-button bank-button-secondary bank-run"
+            type="button"
+            disabled={locked || !archive || !!dispute || !value.trim()}
+            onClick={() => void runScenario()}
+          >
+            <Play size={15} fill="currentColor" aria-hidden="true" />
+            {busy ? t("Выполняется…") : copy.replay}
+          </button>
+        )}
       </header>
       {archiveError && <p className="bank-inline-error" role="alert">{localizeNotice(locale, archiveError)} {t("Можно сверить платёж вручную.")}</p>}
 
@@ -272,6 +315,10 @@ export default function GuidedSandbox({
               <RequestStatus locale={locale} dispute={dispute} />
             </header>
             <p className="bank-customer-message">{locale === "en" ? selected.message : (requestMessages[selected.id] ?? selected.message)}</p>
+            <button className="bank-case-ask" type="button" aria-haspopup="dialog" aria-controls="bank-chat-dialog"
+              onClick={(event) => onAskCase(event.currentTarget)}>
+              <MessageCircle size={16} aria-hidden="true" /> {copy.ask}
+            </button>
             <dl className="bank-detail-facts bank-facts">
               <div><dt>{t("ID клиента")}</dt><dd>{selected.customerId}</dd></div>
               <div><dt>{t("Транзакция")}</dt><dd>{selected.transactionId}</dd></div>
@@ -339,16 +386,16 @@ export default function GuidedSandbox({
             </div>
             {progress && <p className="bank-progress" role="status">{localizeNotice(locale, progress)}</p>}
 
-            <div ref={decision} className="bank-decision" data-active={!!verified}>
+            <div id="bank-decision" className="bank-decision" data-active={!!verified}>
               <div>
-                <h3>
+                <h3 ref={decisionHeading} tabIndex={-1} aria-describedby={pending !== null ? "bank-decision-summary" : undefined}>
                   <span className="bank-step-icon" aria-hidden="true">{dispute ? <Check size={16} /> : 2}</span>
-                  {t(dispute ? "Спор оформлен" : "Оформить спор")}
+                  {pending !== null ? copy.decision : t(dispute ? "Спор оформлен" : "Оформить спор")}
                 </h3>
                 {dispute ? (
                   <p className="bank-confirmed" role="status">{locale === "ru" ? `Тестовый спор ${dispute.id} оформлен` : `Sample dispute ${dispute.id} created`} · {dispute.transactionId} · {amount}</p>
                 ) : pending !== null ? (
-                  <p role="status">{locale === "ru" ? "Подтвердите тестовый спор:" : "Confirm this sample dispute:"} {selected.name}, {amount} {selected.currency}.</p>
+                  <p id="bank-decision-summary">{selected.name} · {transaction?.id} · {amount}&nbsp;{selected.currency}</p>
                 ) : (
                   <p>{t(verified ? "Данные совпадают. Для оформления нужно ваше подтверждение." : "Доступно после успешной сверки платежа.")}</p>
                 )}
@@ -359,7 +406,7 @@ export default function GuidedSandbox({
                     if (pending >= 0) setLogs((items) => [...items, "Оператор отменил оформление"]);
                     setPending(null);
                   }}>{t("Отмена")}</button>
-                  <button className="bank-button bank-button-primary" type="button" onClick={approve}>{t("Подтвердить спор")}</button>
+                  <button className="bank-button bank-button-primary" type="button" disabled={busy || !verified} onClick={approve}>{t("Подтвердить спор")}</button>
                 </div>
               ) : (
                 <button className="bank-button bank-button-primary bank-dispute-button" type="button"

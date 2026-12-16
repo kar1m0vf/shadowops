@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Clock3, CreditCard, MessageSquare } from "lucide-react";
 import { ErrorNotice, Loading } from "../components/ui";
 import { archiveSchema, type Archive } from "./archive";
 import { ArchiveEvidence, evidencePages } from "./ArchiveEvidence";
-import DemoChat from "./DemoChat";
+import DemoChat, { type DemoChatHandle } from "./DemoChat";
+import type { DemoChatView } from "./demo-chat-protocol";
 import GuidedSandbox from "./GuidedSandbox";
 import "@fontsource-variable/manrope";
 import "./bank.css";
@@ -30,6 +31,10 @@ export default function ArchivedDemo() {
   const [archive, setArchive] = useState<Archive | null>(null);
   const [error, setError] = useState("");
   const main = useRef<HTMLElement>(null);
+  const chat = useRef<DemoChatHandle>(null);
+  const [caseView, setCaseView] = useState<DemoChatView>();
+  const view = page === "interactive" ? caseView : undefined;
+  const askCase = useCallback((trigger: HTMLButtonElement) => chat.current?.open(trigger), []);
   const historical = page !== "interactive" && page !== "transactions";
 
   useEffect(() => {
@@ -105,13 +110,16 @@ export default function ArchivedDemo() {
               </button>
             ))}
           </div>
-          <DemoChat locale={locale} />
+          {/* Never carry a conversation into a different case, page or language. */}
+          <DemoChat key={`${locale}:${page}:${view?.requestId ?? ""}`}
+            ref={chat} locale={locale} view={view} />
         </div>
       </header>
       <main className="bank-content" id="bank-main" ref={main} tabIndex={-1}>
         {/* Keep the in-memory queue mounted when viewing the read-only archive. */}
         <div hidden={historical}>
           <GuidedSandbox locale={locale} archive={archive} archiveError={error}
+            onAskCase={askCase} onViewChange={setCaseView}
             page={page === "transactions" ? "transactions" : "interactive"} />
         </div>
         {historical && (

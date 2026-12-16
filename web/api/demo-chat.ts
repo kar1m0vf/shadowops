@@ -3,6 +3,7 @@ import {
   demoChatRequestSchema,
   type DemoChatAnswer,
   type DemoChatContext,
+  type DemoChatHints,
 } from "../src/demo/demo-chat-protocol.js";
 
 const maxBodyBytes = 4096;
@@ -18,7 +19,7 @@ export async function POST(request: Request) {
 
 export async function handleDemoChat(
   request: Request,
-  answerQuestion: (question: string, context?: DemoChatContext) => Promise<DemoChatAnswer>,
+  answerQuestion: (question: string, context?: DemoChatContext, hints?: DemoChatHints) => Promise<DemoChatAnswer>,
 ) {
   const origin = request.headers.get("origin");
   if (origin && origin !== new URL(request.url).origin) {
@@ -51,12 +52,12 @@ export async function handleDemoChat(
   }
   const parsed = demoChatRequestSchema.safeParse(input);
   if (!parsed.success) {
-    if (parsed.error.issues.some((issue) => issue.path[0] === "context")) {
+    if (parsed.error.issues.some((issue) => ["context", "view", "focus", "locale"].includes(String(issue.path[0])))) {
       return reply({ error: "Не удалось прочитать контекст диалога. Начните новый диалог." }, 400);
     }
     return reply({ error: "Введите вопрос длиной до 600 символов." }, 400);
   }
-  const { message, context } = parsed.data;
+  const { message, context, ...hints } = parsed.data;
   if (/\b(?:\d[ -]?){12,18}\d\b|\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/iu.test(message)) {
     return reply({ error: "Уберите персональные данные и повторите вопрос." }, 400);
   }
@@ -66,7 +67,7 @@ export async function handleDemoChat(
   }
   active = true;
   try {
-    return reply(await answerQuestion(message, context));
+    return reply(await answerQuestion(message, context, hints));
   } catch (error) {
     console.warn("demo-chat inference failed", error instanceof Error ? error.name : "unknown error");
     return reply({ error: "Чат временно недоступен. Попробуйте позже." }, 503);
