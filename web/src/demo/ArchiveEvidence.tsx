@@ -3,6 +3,7 @@ import { ArrowUpRight, FileDown } from "lucide-react";
 import { SkillReview } from "../components/SkillReview";
 import { JsonView, Panel } from "../components/ui";
 import type { Archive } from "./archive";
+import { ResultGallery } from "./ResultGallery";
 import { dateLocale, localize, type DemoLocale } from "./locale";
 
 export const evidencePages = [
@@ -45,14 +46,18 @@ function CurrentDemoScreenshots({ locale }: { locale: DemoLocale }) {
   const t = (key: Parameters<typeof localize>[1]) => localize(locale, key);
   return (
     <Panel title={t("До и после подтверждения")} subtitle={t("Новый запуск демо в текущем интерфейсе")}>
-      <div className="panel-body archive-screenshots">
-        <Screenshot locale={locale} src={`/demo/recreated/before-${locale}.webp`} width={1440} height={962}
-          alt={t("Платёж TXN-81002 найден. Сценарий ждёт подтверждения оператора.")}
-          caption={t("До · Платёж проверен")} />
-        <Screenshot locale={locale} src={`/demo/recreated/after-${locale}.webp`} width={1440} height={962}
-          alt={t("Оператор подтвердил оформление тестового спора SIM-1002 по платежу TXN-81002.")}
-          caption={t("После · Спор SIM-1002 оформлен")} />
-      </div>
+      <ResultGallery locale={locale} photos={[
+        {
+          src: `/demo/recreated/before-${locale}.webp`,
+          alt: t("Платёж TXN-81002 найден. Сценарий ждёт подтверждения оператора."),
+          caption: t("До · Платёж проверен"),
+        },
+        {
+          src: `/demo/recreated/after-${locale}.webp`,
+          alt: t("Оператор подтвердил оформление тестового спора SIM-1002 по платежу TXN-81002."),
+          caption: t("После · Спор SIM-1002 оформлен"),
+        },
+      ]} />
     </Panel>
   );
 }

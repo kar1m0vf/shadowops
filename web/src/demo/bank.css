@@ -444,7 +444,8 @@ html[data-build="demo"] {
 }
 .bank-archive .archive-evidence { margin: 0; }
 .bank-archive .archive-evidence img { height: auto; border-radius: 0; border: 1px solid var(--line); }
-.bank-archive .archive-evidence figcaption {
+button.archive-shot { background: transparent; padding: 0; text-align: left; cursor: zoom-in; }
+.bank-archive .archive-evidence :is(figcaption, .archive-caption) {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -455,7 +456,7 @@ html[data-build="demo"] {
 }
 .archive-evidence svg { flex: none; }
 .archive-shot:is(:hover, :focus-visible) img { border-color: var(--muted); }
-.archive-shot:is(:hover, :focus-visible) figcaption { color: var(--text); }
+.archive-shot:is(:hover, :focus-visible) :is(figcaption, .archive-caption) { color: var(--text); }
 .bank-archive .bank-detail-facts { grid-template-columns: repeat(3, 1fr); gap: 20px 0; }
 .bank-archive .bank-detail-facts > div:nth-child(4) { border: none; padding-left: 0; }
 .bank-archive .bank-archive-metrics {
