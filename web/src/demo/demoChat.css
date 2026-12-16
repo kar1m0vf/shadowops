@@ -37,17 +37,20 @@
 .bank-chat-dialog::backdrop { background: rgb(0 0 0 / 66%); }
 body:has(.bank-chat-dialog[open]) { overflow: hidden; }
 .bank-chat-header {
+  /* Match the upper-right insets in the portfolio's project-details dialog. */
+  --chat-close-top: 34.4px;
+  --chat-close-right: 40px;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 10px;
-  padding: 14px 22px 18px;
+  padding: var(--chat-close-top) var(--chat-close-right) 18px 22px;
   border-bottom: 1px solid var(--line);
 }
 .bank-chat-header h2 { font-size: 22px; letter-spacing: -.035em; }
 .bank-chat-header > :first-child { flex: 1; min-width: 0; }
-.bank-chat-header-actions { display: flex; }
+.bank-chat-header-actions { display: flex; align-self: flex-start; }
 .bank-chat-case {
   flex-basis: 100%;
   display: flex;
@@ -172,17 +175,26 @@ body:has(.bank-chat-dialog[open]) { overflow: hidden; }
 
 @media (max-width: 600px) {
   .bank-chat-launcher { min-height: 38px; font-size: 13px; gap: 6px; padding: 0 11px; }
-  .bank-chat-header, .bank-chat-log, .bank-chat-form { padding: 14px; }
-  .bank-chat-header { padding-top: 8px; gap: 4px; }
+  .bank-chat-log, .bank-chat-form { padding: 14px; }
+  .bank-chat-header { padding-inline-start: 14px; padding-bottom: 14px; gap: 4px; }
   .bank-chat-prompts { margin-top: 14px; }
   .bank-chat-prompts button { padding: 8px 10px; }
   .bank-chat-form > p { line-height: 1.4; }
 }
+@media (max-width: 767px) {
+  .bank-chat-header { --chat-close-top: 22.4px; --chat-close-right: 20px; }
+}
+@media (max-width: 359px) {
+  .bank-chat-header { --chat-close-right: 16px; }
+}
+@media (max-height: 520px) {
+  .bank-chat-header { --chat-close-top: 16px; }
+}
 @media (max-height: 430px) {
   .bank-chat-dialog { height: 100dvh; width: 100%; }
-  .bank-chat-header, .bank-chat-log, .bank-chat-form { padding: 8px 16px; }
+  .bank-chat-log, .bank-chat-form { padding: 8px 16px; }
   .bank-chat-header p { display: none; }
-  .bank-chat-header { gap: 0 10px; }
+  .bank-chat-header { padding-inline-start: 16px; padding-bottom: 8px; gap: 0 10px; }
   .bank-chat-case .bank-id { flex-basis: auto; }
   .bank-chat-compose textarea { height: 44px; }
   .bank-chat-form > p { margin-top: 6px; }
