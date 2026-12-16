@@ -1,4 +1,4 @@
-import { useImperativeHandle, useLayoutEffect, useRef, useState, type FormEvent, type Ref } from "react";
+import { useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { ArrowUp, MessageCircle, RotateCcw, X } from "lucide-react";
 import { z } from "zod";
 import {
@@ -29,7 +29,7 @@ const phaseNames = {
 function caseSuggestions(locale: DemoLocale, view: DemoChatView) {
   const id = view.requestId;
   const ru = locale === "ru";
-  // Every draft identifies the open case, even after asking about a different customer.
+  // Every suggestion identifies the open case, even after asking about a different customer.
   const verify = ru ? `Что нужно сверить по ${id}?` : `What should I check for ${id}?`;
   const next = ru ? `Какой следующий шаг по ${id}?` : `What is the next step for ${id}?`;
   const status = ru ? `Какой статус спора по ${id}?` : `What is the dispute status for ${id}?`;
@@ -50,6 +50,7 @@ function caseSuggestions(locale: DemoLocale, view: DemoChatView) {
 }
 
 type Turn = { question: string; reply: string };
+type PendingQuestion = { message: string; source: "manual" | "suggestion" };
 type Memory = { context?: DemoChatContext; focus?: DemoChatFocus };
 export type DemoChatHandle = { open: (trigger: HTMLButtonElement) => void };
 
@@ -62,7 +63,7 @@ export default function DemoChat({ ref, locale, view }: {
   const [question, setQuestion] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
   const [memory, setMemory] = useState<Memory>({});
-  const [pending, setPending] = useState("");
+  const [pending, setPending] = useState<PendingQuestion>();
   const [error, setError] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -81,7 +82,7 @@ export default function DemoChat({ ref, locale, view }: {
     cancelRequest();
     setMemory({});
     setTurns([]);
-    setPending("");
+    setPending(undefined);
     setError("");
   }
 
@@ -109,8 +110,8 @@ export default function DemoChat({ ref, locale, view }: {
 
   function closeChat() {
     cancelRequest();
-    setQuestion((draft) => draft || pending);
-    setPending("");
+    if (pending?.source === "manual") setQuestion((draft) => draft || pending.message);
+    setPending(undefined);
     const trigger = returnTo.current;
     (trigger?.isConnected && !trigger.disabled ? trigger : launcher.current)?.focus({ preventScroll: true });
   }
@@ -130,19 +131,19 @@ export default function DemoChat({ ref, locale, view }: {
       : subjects.length > 1
         ? [t("У кого сумма больше?"), t("Когда прошли эти платежи?")]
         : [t("Какая сумма?"), t("Когда прошёл платёж?")];
-  const visibleSuggestions = pending || error ? [] : suggestions.filter((item) => item !== previous).slice(0, 2);
+  const visibleSuggestions = pending ? [] : suggestions.filter((item) => item !== previous).slice(0, 2);
 
-  async function send(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const message = question.trim();
+  async function send({ message, source }: PendingQuestion) {
     if (staticPreview || !message || request.current || !dialog.current?.open) return;
 
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 65_000);
     request.current = controller;
-    setPending(message);
+    setPending({ message, source });
     setError("");
-    setQuestion("");
+    if (source === "manual") setQuestion("");
+    // The selected button leaves the transcript when the request starts.
+    else log.current?.focus({ preventScroll: true });
     try {
       const response = await fetch("/api/demo-chat", {
         method: "POST",
@@ -171,12 +172,12 @@ export default function DemoChat({ ref, locale, view }: {
             ? problem.message
             : "Не удалось получить ответ. Попробуйте позже.";
       setError(detail);
-      setQuestion((draft) => draft || message);
+      if (source === "manual") setQuestion((draft) => draft || message);
     } finally {
       window.clearTimeout(timer);
       if (request.current === controller) {
         request.current = null;
-        setPending("");
+        setPending(undefined);
       }
     }
   }
@@ -271,9 +272,8 @@ export default function DemoChat({ ref, locale, view }: {
                 <button
                   key={suggestion}
                   type="button"
-                  onClick={() => {
-                    setQuestion(suggestion);
-                    input.current?.focus({ preventScroll: true });
+                  onClick={(event) => {
+                    if (event.detail <= 1) void send({ message: suggestion, source: "suggestion" });
                   }}
                 >{suggestion}</button>
               ))}
@@ -281,13 +281,16 @@ export default function DemoChat({ ref, locale, view }: {
           )}
           {pending && (
             <div className="bank-chat-turn">
-              <p className="bank-chat-question">{pending}</p>
+              <p className="bank-chat-question">{pending.message}</p>
               <p className="bank-chat-pending">{locale === "ru" ? "Готовлю ответ…" : "Preparing a reply…"}</p>
             </div>
           )}
           {error && <p className="bank-chat-error" role="alert">{localizeNotice(locale, error)}</p>}
         </div>
-        <form className="bank-chat-form" onSubmit={(event) => void send(event)}>
+        <form className="bank-chat-form" onSubmit={(event) => {
+          event.preventDefault();
+          void send({ message: question.trim(), source: "manual" });
+        }}>
           <div className="bank-chat-compose">
             <textarea
               ref={input}
