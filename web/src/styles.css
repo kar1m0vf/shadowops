@@ -73,10 +73,15 @@ body {
   margin: 0;
 }
 
-html[data-shadow-bank] {
-  color: #edf3f7;
-  background: #101821;
+html[data-build="demo"] {
+  color: #f7f7f7;
+  background: #0b0c0e;
   color-scheme: dark;
+}
+
+html[data-build="demo"] .app-loading {
+  padding: 24px;
+  color: #c0c0c0;
 }
 
 /* Local Control Center. */

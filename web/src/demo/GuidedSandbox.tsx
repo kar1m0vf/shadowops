@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, CircleHelp, Info, Play } from "lucide-react";
+import { ArrowRight, Check, ChevronRight, CircleAlert, Clock3, FileCheck2, Play, Search } from "lucide-react";
 import type { Archive } from "./archive";
 import {
   createDispute, money, requests, transactions, validateTransaction,
@@ -21,15 +21,18 @@ function Avatar({ name }: { name: string }) {
 
 function RequestStatus({ dispute }: { dispute?: Dispute }) {
   return <span className={dispute ? "bank-status bank-status-success" : "bank-status"}>
-    {dispute ? "Спор оформлен" : "На проверке"}
+    {dispute ? <Check size={14} aria-hidden="true" /> : <Clock3 size={13} aria-hidden="true" />}
+    <span>{dispute ? "Спор оформлен" : "На проверке"}</span>
   </span>;
 }
 
 export default function GuidedSandbox({
   archive,
+  archiveError,
   page,
 }: {
   archive: Archive | null;
+  archiveError: string;
   page: "interactive" | "transactions";
 }) {
   const [selected, setSelected] = useState(firstRequest);
@@ -43,6 +46,7 @@ export default function GuidedSandbox({
   const [progress, setProgress] = useState("");
   const [logs, setLogs] = useState<string[]>([]);
   const mounted = useRef(false);
+  const decision = useRef<HTMLDivElement>(null);
   const dispute = disputes.find((item) => item.requestId === selected.id);
 
   useEffect(() => {
@@ -50,12 +54,28 @@ export default function GuidedSandbox({
     return () => { mounted.current = false; };
   }, []);
 
+  // On a phone the receipt grows below the fold. Keep the next action in
+  // sight, but never scroll the queue on first paint or during playback.
+  useEffect(() => {
+    if (busy || dispute || (!checked && !issue) || !decision.current) return;
+    const bounds = decision.current.getBoundingClientRect();
+    if (bounds.height && bounds.bottom > window.innerHeight) {
+      decision.current.scrollIntoView({
+        block: "nearest",
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+      });
+    }
+  }, [busy, checked, dispute, issue, pending]);
+
   function selectRequest(request: Request) {
     if (busy || pending !== null || request.id === selected.id) return;
     setSelected(request);
+    setLogs([]);
     setValue(request.transactionId);
-    setTransaction(undefined);
-    setChecked(false);
+    const saved = disputes.find((item) => item.requestId === request.id);
+    const payment = saved && transactions.find((item) => item.id === saved.transactionId);
+    setTransaction(payment);
+    setChecked(!!payment);
     setIssue("");
     setProgress("");
   }
@@ -71,6 +91,8 @@ export default function GuidedSandbox({
   }
 
   function checkPayment() {
+    if (busy || pending !== null || dispute) return;
+    setLogs([]);
     setIssue("");
     setProgress("");
     try {
@@ -151,143 +173,210 @@ export default function GuidedSandbox({
 
   if (page === "transactions") {
     return (
-      <section className="bank-panel">
-        <h2 className="bank-panel-title">Реестр платежей</h2>
-        <div className="bank-table-scroll">
-          <table className="bank-table">
-            <thead><tr><th>Транзакция</th><th>Получатель</th><th>Клиент</th><th>Дата</th><th>Сумма</th></tr></thead>
-            <tbody>
-              {transactions.map((item) => (
-                <tr key={item.id}>
-                  <th scope="row">{item.id}</th>
-                  <td>{item.merchant}</td>
-                  <td>{item.customerId}</td>
-                  <td><time dateTime={item.date}>{item.date.split("-").reverse().join(".")}</time></td>
-                  <td className="bank-amount">{money(item.amountCents, item.currency)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      <section className="bank-register">
+        <header className="bank-heading">
+          <div><h1>Транзакции</h1><p>Реестр тестовых платежей ShadowBank.</p></div>
+          <a className="bank-button bank-button-secondary" href="#interactive">К обращениям <ArrowRight size={17} /></a>
+        </header>
+        <table className="bank-table">
+          <caption className="sr-only">Реестр платежей</caption>
+          <thead><tr><th>Транзакция</th><th>Получатель</th><th>Клиент</th><th>Дата</th><th>Сумма</th></tr></thead>
+          <tbody>
+            {transactions.map((item) => (
+              <tr key={item.id}>
+                <th scope="row">{item.id}</th>
+                <td data-label="Получатель">{item.merchant}</td>
+                <td data-label="Клиент">{item.customerId}</td>
+                <td data-label="Дата"><time dateTime={item.date}>{item.date.split("-").reverse().join(".")}</time></td>
+                <td data-label="Сумма" className="bank-amount">{money(item.amountCents, item.currency)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </section>
     );
   }
 
+  const locked = busy || pending !== null;
+  const verified = checked && transaction && !issue;
+  const amount = money(selected.amountCents, selected.currency);
+
   return (
     <>
+      <header className="bank-heading">
+        <div>
+          <h1>Споры по платежам</h1>
+          <p>Тестовые данные. Сверьте платёж вручную или запустите сценарий.</p>
+        </div>
+        <button
+          className="bank-button bank-button-secondary bank-run"
+          type="button"
+          disabled={locked || !archive || !!dispute || !value.trim()}
+          onClick={() => void runScenario()}
+        >
+          <Play size={15} fill="currentColor" aria-hidden="true" />
+          {busy ? "Выполняется…" : "Запустить сценарий"}
+        </button>
+      </header>
+      {archiveError && <p className="bank-inline-error" role="alert">{archiveError} Можно сверить платёж вручную.</p>}
+
       <div className="bank-workspace">
-        <section className="bank-panel bank-request-list">
-          <h2 className="bank-panel-title">Обращения</h2>
-          <div className="bank-table-scroll">
-            <table className="bank-table bank-request-table">
-              <thead><tr><th>Клиент</th><th>Идентификатор</th><th>Сумма</th><th>Статус</th></tr></thead>
-              <tbody>
-                {orderedRequests.map((request) => {
-                  const current = request.id === selected.id;
-                  return (
-                    <tr className={current ? "bank-row-selected" : undefined} key={request.id}>
-                      <th scope="row">
-                        <button
-                          className="bank-row-button"
-                          type="button"
-                          aria-pressed={current}
-                          disabled={busy || pending !== null}
-                          onClick={() => selectRequest(request)}
-                        >
-                          <Avatar name={request.name} />
-                          {request.name}
-                        </button>
-                      </th>
-                      <td className="bank-request-id">{request.id}</td>
-                      <td className="bank-amount">{money(request.amountCents, request.currency)}</td>
-                      <td><RequestStatus dispute={disputes.find((item) => item.requestId === request.id)} /></td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+        <section className="bank-request-list" aria-labelledby="bank-queue-title">
+          <div className="bank-queue-head">
+            <h2 id="bank-queue-title">Очередь обращений</h2>
+            <span className="bank-count">{String(orderedRequests.length).padStart(2, "0")}</span>
           </div>
+          <div className="bank-column-head bank-label" aria-hidden="true"><span>Клиент</span><span>Сумма</span></div>
+          <ul className="bank-requests">
+            {orderedRequests.map((request) => (
+              <li key={request.id}>
+                <button
+                  className="bank-row-button"
+                  type="button"
+                  aria-pressed={request.id === selected.id}
+                  aria-controls="bank-inspector"
+                  disabled={locked}
+                  onClick={() => selectRequest(request)}
+                >
+                  <Avatar name={request.name} />
+                  <span className="bank-row-id">
+                    <strong>{request.name}</strong>
+                    <span className="bank-id">{request.id}</span>
+                  </span>
+                  <span className="bank-row-summary">
+                    <span className="bank-amount">{money(request.amountCents, request.currency)}</span>
+                    <RequestStatus dispute={disputes.find((item) => item.requestId === request.id)} />
+                  </span>
+                  <ChevronRight className="bank-selector" size={16} aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ul>
         </section>
-        <section className="bank-panel bank-request-detail">
-          <h2 className="bank-panel-title">Детали обращения</h2>
-          <div className="bank-detail-body">
+
+        <section className="bank-request-detail" id="bank-inspector" aria-labelledby="bank-customer-name">
+          <div className="bank-case" key={selected.id}>
             <header className="bank-customer">
               <Avatar name={selected.name} />
-              <h3>{selected.name}</h3>
+              <div>
+                <h2 id="bank-customer-name">{selected.name}</h2>
+                <span className="bank-id">{selected.id}</span>
+              </div>
               <RequestStatus dispute={dispute} />
             </header>
             <p className="bank-customer-message">{requestMessages[selected.id] ?? selected.message}</p>
-            <form
-              className="bank-detail-form"
-              onSubmit={(event) => {
-                event.preventDefault();
-                checkPayment();
-              }}
-            >
-              <dl className="bank-detail-facts">
-                <div><dt>ID клиента</dt><dd>{selected.customerId}</dd></div>
-                <div>
-                  <dt><label htmlFor="bank-payment-id">Транзакция</label></dt>
-                  <dd>
-                    <input
-                      id="bank-payment-id"
-                      value={value}
-                      maxLength={25}
-                      disabled={busy || pending !== null || !!dispute}
-                      onChange={(event) => {
-                        setValue(event.target.value);
-                        setTransaction(undefined);
-                        setChecked(false);
-                        setIssue("");
-                        setProgress("");
-                      }}
-                      spellCheck={false}
-                      autoComplete="off"
-                    />
-                  </dd>
-                </div>
-                <div><dt>Валюта</dt><dd>{selected.currency}</dd></div>
-                <div><dt>Сумма</dt><dd>{money(selected.amountCents, selected.currency)}</dd></div>
-              </dl>
-              {issue && <p className="bank-inline-error" role="alert">{issue}</p>}
-              {checked && transaction && !dispute && (
-                <p className="bank-verified" role="status"><Check size={17} aria-hidden="true" /> Платёж найден · {transaction.merchant} · данные совпадают</p>
-              )}
-              {progress && <p className="bank-progress" role="status">{progress}</p>}
-              {dispute ? (
-                <div className="bank-confirmed" role="status"><Check size={20} aria-hidden="true" /><div><strong>Тестовый спор {dispute.id} оформлен</strong><p>{dispute.transactionId} · {money(dispute.amountCents, dispute.currency)} {dispute.currency}</p></div></div>
-              ) : pending !== null ? (
+            <dl className="bank-detail-facts bank-facts">
+              <div><dt>ID клиента</dt><dd>{selected.customerId}</dd></div>
+              <div><dt>Транзакция</dt><dd>{selected.transactionId}</dd></div>
+              <div><dt>Валюта</dt><dd>{selected.currency}</dd></div>
+              <div><dt>Сумма<span className="bank-facts-currency">, {selected.currency}</span></dt><dd className="bank-amount">{amount}</dd></div>
+            </dl>
+          </div>
+          <form
+            className="bank-detail-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              checkPayment();
+            }}
+          >
+            <div className="bank-check">
+              <div className="bank-lookup">
+                <h3><span className="bank-step-icon" aria-hidden="true">{verified ? <Check size={16} /> : 1}</span> Найти платёж</h3>
+                <label className="bank-label" htmlFor="bank-payment-id">Номер транзакции</label>
+                <input
+                  id="bank-payment-id"
+                  value={value}
+                  maxLength={25}
+                  disabled={locked || !!dispute}
+                  onChange={(event) => {
+                    setValue(event.target.value);
+                    setTransaction(undefined);
+                    setChecked(false);
+                    setIssue("");
+                    setProgress("");
+                    setLogs([]);
+                  }}
+                  spellCheck={false}
+                  autoComplete="off"
+                />
+                <button className={"bank-button " + (verified ? "bank-button-secondary" : "bank-button-primary")}
+                  type="submit" disabled={locked || !value.trim() || !!dispute}>
+                  <Search size={16} aria-hidden="true" /> Найти платёж
+                </button>
+              </div>
+
+              <div className="bank-result">
+                {issue ? (
+                  <div className="bank-inline-error" role="alert">
+                    <CircleAlert size={18} aria-hidden="true" />
+                    <p>{issue} <a href="#transactions">Открыть реестр</a></p>
+                  </div>
+                ) : verified ? (
+                  <div className="bank-receipt" role="status">
+                    <strong><Check size={16} aria-hidden="true" /> Платёж найден</strong>
+                    <dl>
+                      <div><dt>Транзакция</dt><dd>{transaction.id}</dd></div>
+                      <div><dt>Дата</dt><dd><time dateTime={transaction.date}>{transaction.date.split("-").reverse().join(".")}</time></dd></div>
+                      <div><dt>Получатель</dt><dd>{transaction.merchant}</dd></div>
+                      <div><dt>Сумма</dt><dd>{money(transaction.amountCents, transaction.currency)}</dd></div>
+                    </dl>
+                  </div>
+                ) : (
+                  <div className="bank-awaiting">
+                    <FileCheck2 size={23} strokeWidth={1.5} aria-hidden="true" />
+                    <strong>Сверка с реестром</strong>
+                    <p>Проверим номер транзакции, клиента, сумму и валюту по тестовым данным.</p>
+                  </div>
+                )}
+              </div>
+            </div>
+            {progress && <p className="bank-progress" role="status">{progress}</p>}
+
+            <div ref={decision} className="bank-decision" data-active={!!verified}>
+              <div>
+                <h3>
+                  <span className="bank-step-icon" aria-hidden="true">{dispute ? <Check size={16} /> : 2}</span>
+                  {dispute ? "Спор оформлен" : "Оформить спор"}
+                </h3>
+                {dispute ? (
+                  <p className="bank-confirmed" role="status">Тестовый спор {dispute.id} оформлен · {dispute.transactionId} · {amount}</p>
+                ) : pending !== null ? (
+                  <p role="status">Подтвердите тестовый спор: {selected.name}, {amount} {selected.currency}.</p>
+                ) : (
+                  <p>{verified ? "Данные совпадают. Для оформления нужно ваше подтверждение." : "Доступно после успешной сверки платежа."}</p>
+                )}
+              </div>
+              {dispute ? null : pending !== null ? (
                 <div className="bank-approve">
-                  <p>Сверьте данные выше и подтвердите оформление тестового спора.</p>
+                  <button className="bank-button bank-button-secondary" type="button" onClick={() => {
+                    if (pending >= 0) setLogs((items) => [...items, "Оператор отменил оформление"]);
+                    setPending(null);
+                  }}>Отмена</button>
                   <button className="bank-button bank-button-primary" type="button" onClick={approve}>Подтвердить спор</button>
-                  <button className="bank-button bank-button-secondary" type="button" onClick={() => setPending(null)}>Отмена</button>
                 </div>
               ) : (
-                <div className="bank-detail-actions">
-                  <button className="bank-button bank-button-primary" type="submit" disabled={busy || !value.trim()}>Найти платёж</button>
-                  <button className="bank-button bank-button-secondary bank-dispute-button" type="button" disabled={busy || !checked} onClick={() => setPending(-1)}>
-                    <span className="bank-step-icon" aria-hidden="true">2</span> Оформить спор
-                  </button>
-                </div>
+                <button className="bank-button bank-button-primary bank-dispute-button" type="button"
+                  disabled={busy || !verified} onClick={() => setPending(-1)}>
+                  Оформить спор <ArrowRight size={17} aria-hidden="true" />
+                </button>
               )}
-            </form>
-          </div>
+            </div>
+          </form>
         </section>
-      </div>
-      <div className="bank-workspace-note">
-        <span><Info size={20} aria-hidden="true" /> Демо использует синтетические данные.</span>
-        <button
-          className="bank-quiet-button"
-          type="button"
-          disabled={busy || pending !== null || !archive || !!dispute || !value.trim()}
-          onClick={() => void runScenario()}
-        >
-          <Play size={15} aria-hidden="true" /> Запустить сценарий
-        </button>
+
+        <aside className="bank-guide" aria-label="Как работает сценарий">
+          <p className="bank-label">Сценарий ShadowOps</p>
+          <ol>
+            <li data-state="done"><Check size={14} aria-hidden="true" /> Обращение выбрано</li>
+            <li data-state={verified ? "done" : "active"}>{verified && <Check size={14} aria-hidden="true" />} Сверка платежа</li>
+            <li data-state={dispute ? "done" : verified ? "active" : "next"}>{dispute && <Check size={14} aria-hidden="true" />} Решение оператора</li>
+          </ol>
+          <a href="#overview">Как обучили сценарий <ArrowRight size={15} aria-hidden="true" /></a>
+        </aside>
       </div>
       {logs.length > 0 && (
-        <details className="bank-panel bank-scenario-history">
-          <summary><CircleHelp size={18} aria-hidden="true" /> Ход сценария</summary>
+        <details className="bank-scenario-history">
+          <summary>Ход сценария · {selected.id}</summary>
           <ol>{logs.map((line, index) => <li key={index}>{line}</li>)}</ol>
         </details>
       )}

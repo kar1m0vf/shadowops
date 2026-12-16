@@ -8,6 +8,7 @@ import {
 } from "./demo-chat-protocol";
 import "./demoChat.css";
 
+const staticPreview = import.meta.env.VITE_STATIC_PREVIEW === "true";
 const errorSchema = z.object({ error: z.string().trim().min(1).max(400) });
 const suggestions = [
   "Как оформить спор по платежу?",
@@ -60,7 +61,7 @@ export default function DemoChat() {
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const message = question.trim();
-    if (!message || request.current) return;
+    if (staticPreview || !message || request.current) return;
 
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 65_000);
@@ -150,6 +151,19 @@ export default function DemoChat() {
             </button>
           </div>
         </div>
+        {staticPreview ? (
+          <div className="bank-chat-log">
+            <p className="bank-chat-intro" id="bank-chat-note">В этом превью чат с ИИ отключён. Ниже справка по демо.</p>
+            <details open>
+              <summary>Как оформить спор по платежу?</summary>
+              <p>Выберите клиента и нажмите «Найти платёж». Если данные совпадут, нажмите «Оформить спор» и проверьте сумму перед подтверждением.</p>
+            </details>
+            <details>
+              <summary>Что делает сценарий?</summary>
+              <p>ShadowOps повторяет действия из записи на тестовых данных. Перед оформлением спора он ждёт вашего решения.</p>
+            </details>
+          </div>
+        ) : <>
         <div className="bank-chat-log" role="log" aria-label="Сообщения">
           {!turns.length && (
             <p className="bank-chat-intro">
@@ -208,6 +222,7 @@ export default function DemoChat() {
           </div>
           <p id="bank-chat-note">ИИ отвечает по учебным данным. Не вводите личные сведения.</p>
         </form>
+        </>}
       </dialog>
     </>
   );

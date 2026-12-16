@@ -5,15 +5,14 @@ import "./styles.css";
 const publicDemo = import.meta.env.MODE === "demo";
 if (publicDemo) {
   document.documentElement.lang = "ru";
-  document.documentElement.dataset.shadowBank = "";
-  document.title = "ShadowBank — рабочее пространство";
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", "#101821");
+  document.title = "ShadowOps · ShadowBank · Демо";
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", "#0b0c0e");
 }
 const App = lazy(() => publicDemo
   ? import("./demo/ArchivedDemo")
   : import("./App"));
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <Suspense fallback={<p role="status">{publicDemo ? "Загружаем ShadowBank…" : "Loading ShadowOps…"}</p>}><App /></Suspense>
+    <Suspense fallback={<p role="status" className="app-loading">{publicDemo ? "Загружаем ShadowBank…" : "Loading ShadowOps…"}</p>}><App /></Suspense>
   </StrictMode>,
 );
