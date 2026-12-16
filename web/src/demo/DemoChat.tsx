@@ -7,19 +7,21 @@ import {
   type DemoChatContext,
 } from "./demo-chat-protocol";
 import "./demoChat.css";
+import { localize, localizeNotice, type DemoLocale } from "./locale";
 
 const staticPreview = import.meta.env.VITE_STATIC_PREVIEW === "true";
 const errorSchema = z.object({ error: z.string().trim().min(1).max(400) });
 const suggestions = [
   "Как оформить спор по платежу?",
   "Что за платёж у Сэма?",
-];
-const paymentSuggestions = ["Какая сумма?", "Когда прошёл платёж?"];
-const comparisonSuggestions = ["У кого сумма больше?", "Когда прошли эти платежи?"];
+] as const;
+const paymentSuggestions = ["Какая сумма?", "Когда прошёл платёж?"] as const;
+const comparisonSuggestions = ["У кого сумма больше?", "Когда прошли эти платежи?"] as const;
 
 type Turn = { question: string; reply?: string };
 
-export default function DemoChat() {
+export default function DemoChat({ locale }: { locale: DemoLocale }) {
+  const t = (key: Parameters<typeof localize>[1]) => localize(locale, key);
   const [question, setQuestion] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
   const [context, setContext] = useState<DemoChatContext>();
@@ -111,10 +113,11 @@ export default function DemoChat() {
         className="bank-chat-launcher"
         type="button"
         aria-haspopup="dialog"
+        aria-label={t("Чат с ИИ")}
         onClick={openChat}
       >
         <MessageCircle size={20} aria-hidden="true" />
-        Чат с ИИ
+        <span>{t("Чат с ИИ")}</span>
       </button>
       <dialog
         ref={dialog}
@@ -125,16 +128,16 @@ export default function DemoChat() {
       >
         <div className="bank-chat-header">
           <div>
-            <h2 id="bank-chat-title">Чат с ИИ</h2>
-            <p>Помощь с демо ShadowBank</p>
+            <h2 id="bank-chat-title">{t("Чат с ИИ")}</h2>
+            <p>{t("Помощь с демо ShadowBank")}</p>
           </div>
           <div className="bank-chat-header-actions">
             {turns.length > 0 && (
               <button
                 className="bank-chat-close"
                 type="button"
-                aria-label="Начать новый диалог"
-                title="Новый диалог"
+                aria-label={t("Начать новый диалог")}
+                title={t("Новый диалог")}
                 disabled={sending}
                 onClick={resetChat}
               >
@@ -144,7 +147,7 @@ export default function DemoChat() {
             <button
               className="bank-chat-close"
               type="button"
-              aria-label="Закрыть чат"
+              aria-label={t("Закрыть чат")}
               onClick={() => dialog.current?.close()}
             >
               <X size={19} aria-hidden="true" />
@@ -153,21 +156,21 @@ export default function DemoChat() {
         </div>
         {staticPreview ? (
           <div className="bank-chat-log">
-            <p className="bank-chat-intro" id="bank-chat-note">В этом превью чат с ИИ отключён. Ниже справка по демо.</p>
+            <p className="bank-chat-intro" id="bank-chat-note">{t("В этом превью чат с ИИ отключён. Ниже справка по демо.")}</p>
             <details open>
-              <summary>Как оформить спор по платежу?</summary>
-              <p>Выберите клиента и нажмите «Найти платёж». Если данные совпадут, нажмите «Оформить спор» и проверьте сумму перед подтверждением.</p>
+              <summary>{t("Как оформить спор по платежу?")}</summary>
+              <p>{t("Выберите клиента и нажмите «Найти платёж». Если данные совпадут, нажмите «Оформить спор» и проверьте сумму перед подтверждением.")}</p>
             </details>
             <details>
-              <summary>Что делает сценарий?</summary>
-              <p>ShadowOps повторяет действия из записи на тестовых данных. Перед оформлением спора он ждёт вашего решения.</p>
+              <summary>{t("Что делает сценарий?")}</summary>
+              <p>{t("ShadowOps повторяет действия из записи на тестовых данных. Перед оформлением спора он ждёт вашего решения.")}</p>
             </details>
           </div>
         ) : <>
-        <div className="bank-chat-log" role="log" aria-label="Сообщения">
+        <div className="bank-chat-log" role="log" aria-label={t("Сообщения")}>
           {!turns.length && (
             <p className="bank-chat-intro">
-              Спросите о платеже или о том, как оформить спор. Можно уточнить детали следующим сообщением.
+              {t("Спросите о платеже или о том, как оформить спор. Можно уточнить детали следующим сообщением.")}
             </p>
           )}
           {turns.map((turn, index) => (
@@ -183,15 +186,15 @@ export default function DemoChat() {
                   key={suggestion}
                   type="button"
                   onClick={() => {
-                    setQuestion(suggestion);
+                    setQuestion(t(suggestion));
                     input.current?.focus();
                   }}
-                >{suggestion}</button>
+                >{t(suggestion)}</button>
               ))}
             </div>
           )}
-          {sending && <p className="bank-chat-pending">Модель готовит ответ…</p>}
-          {error && <p className="bank-chat-error" role="alert">{error}</p>}
+          {sending && <p className="bank-chat-pending">{t("Модель готовит ответ…")}</p>}
+          {error && <p className="bank-chat-error" role="alert">{localizeNotice(locale, error)}</p>}
           <div ref={end} />
         </div>
         <form className="bank-chat-form" onSubmit={(event) => void send(event)}>
@@ -199,8 +202,8 @@ export default function DemoChat() {
             <textarea
               ref={input}
               rows={2}
-              aria-label="Вопрос об учебном банке"
-              placeholder="Задайте вопрос…"
+              aria-label={t("Вопрос об учебном банке")}
+              placeholder={t("Задайте вопрос…")}
               maxLength={demoChatMessageLimit}
               value={question}
               onChange={(event) => setQuestion(event.target.value)}
@@ -215,12 +218,12 @@ export default function DemoChat() {
               className="bank-chat-send"
               type="submit"
               disabled={!question.trim() || sending}
-              aria-label="Отправить вопрос"
+              aria-label={t("Отправить вопрос")}
             >
               <ArrowUp size={19} aria-hidden="true" />
             </button>
           </div>
-          <p id="bank-chat-note">ИИ отвечает по учебным данным. Не вводите личные сведения.</p>
+          <p id="bank-chat-note">{t("ИИ отвечает по учебным данным. Не вводите личные сведения.")}</p>
         </form>
         </>}
       </dialog>

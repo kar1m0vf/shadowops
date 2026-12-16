@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Check, ChevronRight, CircleAlert, Clock3, FileCheck2, Play, Search } from "lucide-react";
 import type { Archive } from "./archive";
+import { dateLocale, localize, localizeNotice, type DemoLocale } from "./locale";
 import {
   createDispute, money, requests, transactions, validateTransaction,
   type Dispute, type Request, type Transaction,
@@ -19,22 +20,28 @@ function Avatar({ name }: { name: string }) {
   return <span className="bank-avatar" aria-hidden="true">{initials}</span>;
 }
 
-function RequestStatus({ dispute }: { dispute?: Dispute }) {
+function RequestStatus({ dispute, locale }: { dispute?: Dispute; locale: DemoLocale }) {
   return <span className={dispute ? "bank-status bank-status-success" : "bank-status"}>
     {dispute ? <Check size={14} aria-hidden="true" /> : <Clock3 size={13} aria-hidden="true" />}
-    <span>{dispute ? "Спор оформлен" : "На проверке"}</span>
+    <span>{localize(locale, dispute ? "Спор оформлен" : "На проверке")}</span>
   </span>;
 }
 
 export default function GuidedSandbox({
+  locale,
   archive,
   archiveError,
   page,
 }: {
+  locale: DemoLocale;
   archive: Archive | null;
   archiveError: string;
   page: "interactive" | "transactions";
 }) {
+  const t = (key: Parameters<typeof localize>[1]) => localize(locale, key);
+  const displayDate = (date: string) => new Intl.DateTimeFormat(dateLocale(locale), {
+    dateStyle: "medium", timeZone: "UTC",
+  }).format(new Date(date));
   const [selected, setSelected] = useState(firstRequest);
   const [value, setValue] = useState(firstRequest.transactionId);
   const [transaction, setTransaction] = useState<Transaction>();
@@ -175,20 +182,20 @@ export default function GuidedSandbox({
     return (
       <section className="bank-register">
         <header className="bank-heading">
-          <div><h1>Транзакции</h1><p>Реестр тестовых платежей ShadowBank.</p></div>
-          <a className="bank-button bank-button-secondary" href="#interactive">К обращениям <ArrowRight size={17} /></a>
+          <div><h1>{t("Транзакции")}</h1><p>{t("Реестр тестовых платежей ShadowBank.")}</p></div>
+          <a className="bank-button bank-button-secondary" href="#interactive">{t("К обращениям")} <ArrowRight size={17} /></a>
         </header>
         <table className="bank-table">
-          <caption className="sr-only">Реестр платежей</caption>
-          <thead><tr><th>Транзакция</th><th>Получатель</th><th>Клиент</th><th>Дата</th><th>Сумма</th></tr></thead>
+          <caption className="sr-only">{t("Реестр платежей")}</caption>
+          <thead><tr><th>{t("Транзакция")}</th><th>{t("Получатель")}</th><th>{t("Клиент")}</th><th>{t("Дата")}</th><th>{t("Сумма")}</th></tr></thead>
           <tbody>
             {transactions.map((item) => (
               <tr key={item.id}>
                 <th scope="row">{item.id}</th>
-                <td data-label="Получатель">{item.merchant}</td>
-                <td data-label="Клиент">{item.customerId}</td>
-                <td data-label="Дата"><time dateTime={item.date}>{item.date.split("-").reverse().join(".")}</time></td>
-                <td data-label="Сумма" className="bank-amount">{money(item.amountCents, item.currency)}</td>
+                <td data-label={t("Получатель")}>{item.merchant}</td>
+                <td data-label={t("Клиент")}>{item.customerId}</td>
+                <td data-label={t("Дата")}><time dateTime={item.date}>{locale === "ru" ? item.date.split("-").reverse().join(".") : displayDate(item.date)}</time></td>
+                <td data-label={t("Сумма")} className="bank-amount">{money(item.amountCents, item.currency)}</td>
               </tr>
             ))}
           </tbody>
@@ -205,8 +212,8 @@ export default function GuidedSandbox({
     <>
       <header className="bank-heading">
         <div>
-          <h1>Споры по платежам</h1>
-          <p>Тестовые данные. Сверьте платёж вручную или запустите сценарий.</p>
+          <h1>{t("Споры по платежам")}</h1>
+          <p>{t("Тестовые данные. Сверьте платёж вручную или запустите сценарий.")}</p>
         </div>
         <button
           className="bank-button bank-button-secondary bank-run"
@@ -215,18 +222,18 @@ export default function GuidedSandbox({
           onClick={() => void runScenario()}
         >
           <Play size={15} fill="currentColor" aria-hidden="true" />
-          {busy ? "Выполняется…" : "Запустить сценарий"}
+          {t(busy ? "Выполняется…" : "Запустить сценарий")}
         </button>
       </header>
-      {archiveError && <p className="bank-inline-error" role="alert">{archiveError} Можно сверить платёж вручную.</p>}
+      {archiveError && <p className="bank-inline-error" role="alert">{localizeNotice(locale, archiveError)} {t("Можно сверить платёж вручную.")}</p>}
 
       <div className="bank-workspace">
         <section className="bank-request-list" aria-labelledby="bank-queue-title">
           <div className="bank-queue-head">
-            <h2 id="bank-queue-title">Очередь обращений</h2>
+            <h2 id="bank-queue-title">{t("Очередь обращений")}</h2>
             <span className="bank-count">{String(orderedRequests.length).padStart(2, "0")}</span>
           </div>
-          <div className="bank-column-head bank-label" aria-hidden="true"><span>Клиент</span><span>Сумма</span></div>
+          <div className="bank-column-head bank-label" aria-hidden="true"><span>{t("Клиент")}</span><span>{t("Сумма")}</span></div>
           <ul className="bank-requests">
             {orderedRequests.map((request) => (
               <li key={request.id}>
@@ -245,7 +252,7 @@ export default function GuidedSandbox({
                   </span>
                   <span className="bank-row-summary">
                     <span className="bank-amount">{money(request.amountCents, request.currency)}</span>
-                    <RequestStatus dispute={disputes.find((item) => item.requestId === request.id)} />
+                    <RequestStatus locale={locale} dispute={disputes.find((item) => item.requestId === request.id)} />
                   </span>
                   <ChevronRight className="bank-selector" size={16} aria-hidden="true" />
                 </button>
@@ -262,14 +269,14 @@ export default function GuidedSandbox({
                 <h2 id="bank-customer-name">{selected.name}</h2>
                 <span className="bank-id">{selected.id}</span>
               </div>
-              <RequestStatus dispute={dispute} />
+              <RequestStatus locale={locale} dispute={dispute} />
             </header>
-            <p className="bank-customer-message">{requestMessages[selected.id] ?? selected.message}</p>
+            <p className="bank-customer-message">{locale === "en" ? selected.message : (requestMessages[selected.id] ?? selected.message)}</p>
             <dl className="bank-detail-facts bank-facts">
-              <div><dt>ID клиента</dt><dd>{selected.customerId}</dd></div>
-              <div><dt>Транзакция</dt><dd>{selected.transactionId}</dd></div>
-              <div><dt>Валюта</dt><dd>{selected.currency}</dd></div>
-              <div><dt>Сумма<span className="bank-facts-currency">, {selected.currency}</span></dt><dd className="bank-amount">{amount}</dd></div>
+              <div><dt>{t("ID клиента")}</dt><dd>{selected.customerId}</dd></div>
+              <div><dt>{t("Транзакция")}</dt><dd>{selected.transactionId}</dd></div>
+              <div><dt>{t("Валюта")}</dt><dd>{selected.currency}</dd></div>
+              <div><dt>{t("Сумма")}<span className="bank-facts-currency">, {selected.currency}</span></dt><dd className="bank-amount">{amount}</dd></div>
             </dl>
           </div>
           <form
@@ -281,8 +288,8 @@ export default function GuidedSandbox({
           >
             <div className="bank-check">
               <div className="bank-lookup">
-                <h3><span className="bank-step-icon" aria-hidden="true">{verified ? <Check size={16} /> : 1}</span> Найти платёж</h3>
-                <label className="bank-label" htmlFor="bank-payment-id">Номер транзакции</label>
+                <h3><span className="bank-step-icon" aria-hidden="true">{verified ? <Check size={16} /> : 1}</span> {t("Найти платёж")}</h3>
+                <label className="bank-label" htmlFor="bank-payment-id">{t("Номер транзакции")}</label>
                 <input
                   id="bank-payment-id"
                   value={value}
@@ -301,7 +308,7 @@ export default function GuidedSandbox({
                 />
                 <button className={"bank-button " + (verified ? "bank-button-secondary" : "bank-button-primary")}
                   type="submit" disabled={locked || !value.trim() || !!dispute}>
-                  <Search size={16} aria-hidden="true" /> Найти платёж
+                  <Search size={16} aria-hidden="true" /> {t("Найти платёж")}
                 </button>
               </div>
 
@@ -309,41 +316,41 @@ export default function GuidedSandbox({
                 {issue ? (
                   <div className="bank-inline-error" role="alert">
                     <CircleAlert size={18} aria-hidden="true" />
-                    <p>{issue} <a href="#transactions">Открыть реестр</a></p>
+                    <p>{localizeNotice(locale, issue)} <a href="#transactions">{t("Открыть реестр")}</a></p>
                   </div>
                 ) : verified ? (
                   <div className="bank-receipt" role="status">
-                    <strong><Check size={16} aria-hidden="true" /> Платёж найден</strong>
+                    <strong><Check size={16} aria-hidden="true" /> {t("Платёж найден")}</strong>
                     <dl>
-                      <div><dt>Транзакция</dt><dd>{transaction.id}</dd></div>
-                      <div><dt>Дата</dt><dd><time dateTime={transaction.date}>{transaction.date.split("-").reverse().join(".")}</time></dd></div>
-                      <div><dt>Получатель</dt><dd>{transaction.merchant}</dd></div>
-                      <div><dt>Сумма</dt><dd>{money(transaction.amountCents, transaction.currency)}</dd></div>
+                      <div><dt>{t("Транзакция")}</dt><dd>{transaction.id}</dd></div>
+                      <div><dt>{t("Дата")}</dt><dd><time dateTime={transaction.date}>{locale === "ru" ? transaction.date.split("-").reverse().join(".") : displayDate(transaction.date)}</time></dd></div>
+                      <div><dt>{t("Получатель")}</dt><dd>{transaction.merchant}</dd></div>
+                      <div><dt>{t("Сумма")}</dt><dd>{money(transaction.amountCents, transaction.currency)}</dd></div>
                     </dl>
                   </div>
                 ) : (
                   <div className="bank-awaiting">
                     <FileCheck2 size={23} strokeWidth={1.5} aria-hidden="true" />
-                    <strong>Сверка с реестром</strong>
-                    <p>Проверим номер транзакции, клиента, сумму и валюту по тестовым данным.</p>
+                    <strong>{t("Сверка с реестром")}</strong>
+                    <p>{t("Проверим номер транзакции, клиента, сумму и валюту по тестовым данным.")}</p>
                   </div>
                 )}
               </div>
             </div>
-            {progress && <p className="bank-progress" role="status">{progress}</p>}
+            {progress && <p className="bank-progress" role="status">{localizeNotice(locale, progress)}</p>}
 
             <div ref={decision} className="bank-decision" data-active={!!verified}>
               <div>
                 <h3>
                   <span className="bank-step-icon" aria-hidden="true">{dispute ? <Check size={16} /> : 2}</span>
-                  {dispute ? "Спор оформлен" : "Оформить спор"}
+                  {t(dispute ? "Спор оформлен" : "Оформить спор")}
                 </h3>
                 {dispute ? (
-                  <p className="bank-confirmed" role="status">Тестовый спор {dispute.id} оформлен · {dispute.transactionId} · {amount}</p>
+                  <p className="bank-confirmed" role="status">{locale === "ru" ? `Тестовый спор ${dispute.id} оформлен` : `Sample dispute ${dispute.id} created`} · {dispute.transactionId} · {amount}</p>
                 ) : pending !== null ? (
-                  <p role="status">Подтвердите тестовый спор: {selected.name}, {amount} {selected.currency}.</p>
+                  <p role="status">{locale === "ru" ? "Подтвердите тестовый спор:" : "Confirm this sample dispute:"} {selected.name}, {amount} {selected.currency}.</p>
                 ) : (
-                  <p>{verified ? "Данные совпадают. Для оформления нужно ваше подтверждение." : "Доступно после успешной сверки платежа."}</p>
+                  <p>{t(verified ? "Данные совпадают. Для оформления нужно ваше подтверждение." : "Доступно после успешной сверки платежа.")}</p>
                 )}
               </div>
               {dispute ? null : pending !== null ? (
@@ -351,33 +358,33 @@ export default function GuidedSandbox({
                   <button className="bank-button bank-button-secondary" type="button" onClick={() => {
                     if (pending >= 0) setLogs((items) => [...items, "Оператор отменил оформление"]);
                     setPending(null);
-                  }}>Отмена</button>
-                  <button className="bank-button bank-button-primary" type="button" onClick={approve}>Подтвердить спор</button>
+                  }}>{t("Отмена")}</button>
+                  <button className="bank-button bank-button-primary" type="button" onClick={approve}>{t("Подтвердить спор")}</button>
                 </div>
               ) : (
                 <button className="bank-button bank-button-primary bank-dispute-button" type="button"
                   disabled={busy || !verified} onClick={() => setPending(-1)}>
-                  Оформить спор <ArrowRight size={17} aria-hidden="true" />
+                  {t("Оформить спор")} <ArrowRight size={17} aria-hidden="true" />
                 </button>
               )}
             </div>
           </form>
         </section>
 
-        <aside className="bank-guide" aria-label="Как работает сценарий">
-          <p className="bank-label">Сценарий ShadowOps</p>
+        <aside className="bank-guide" aria-label={t("Как работает сценарий")}>
+          <p className="bank-label">{t("Сценарий ShadowOps")}</p>
           <ol>
-            <li data-state="done"><Check size={14} aria-hidden="true" /> Обращение выбрано</li>
-            <li data-state={verified ? "done" : "active"}>{verified && <Check size={14} aria-hidden="true" />} Сверка платежа</li>
-            <li data-state={dispute ? "done" : verified ? "active" : "next"}>{dispute && <Check size={14} aria-hidden="true" />} Решение оператора</li>
+            <li data-state="done"><Check size={14} aria-hidden="true" /> {t("Обращение выбрано")}</li>
+            <li data-state={verified ? "done" : "active"}>{verified && <Check size={14} aria-hidden="true" />} {t("Сверка платежа")}</li>
+            <li data-state={dispute ? "done" : verified ? "active" : "next"}>{dispute && <Check size={14} aria-hidden="true" />} {t("Решение оператора")}</li>
           </ol>
-          <a href="#overview">Как обучили сценарий <ArrowRight size={15} aria-hidden="true" /></a>
+          <a href="#overview">{t("Как обучили сценарий")} <ArrowRight size={15} aria-hidden="true" /></a>
         </aside>
       </div>
       {logs.length > 0 && (
         <details className="bank-scenario-history">
-          <summary>Ход сценария · {selected.id}</summary>
-          <ol>{logs.map((line, index) => <li key={index}>{line}</li>)}</ol>
+          <summary>{t("Ход сценария")} · {selected.id}</summary>
+          <ol>{logs.map((line, index) => <li key={index}>{localizeNotice(locale, line)}</li>)}</ol>
         </details>
       )}
     </>

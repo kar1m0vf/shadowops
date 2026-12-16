@@ -7,6 +7,7 @@ import DemoChat from "./DemoChat";
 import GuidedSandbox from "./GuidedSandbox";
 import "@fontsource-variable/manrope";
 import "./bank.css";
+import { initialDemoLocale, localize, storeDemoLocale, updateDemoPageLanguage, writeDemoLocaleUrl, type DemoLocale } from "./locale";
 
 const navigation = [
   { id: "interactive", label: "Споры по платежам", short: "Споры", icon: MessageSquare },
@@ -23,6 +24,8 @@ function readPage(): Page {
 }
 
 export default function ArchivedDemo() {
+  const [locale, setLocale] = useState(initialDemoLocale);
+  const t = (key: Parameters<typeof localize>[1]) => localize(locale, key);
   const [page, setPage] = useState<Page>(readPage);
   const [archive, setArchive] = useState<Archive | null>(null);
   const [error, setError] = useState("");
@@ -30,12 +33,27 @@ export default function ArchivedDemo() {
   const historical = page !== "interactive" && page !== "transactions";
 
   useEffect(() => {
-    const update = () => {
+    updateDemoPageLanguage(locale);
+  }, [locale]);
+
+  function selectLanguage(lang: DemoLocale) {
+    storeDemoLocale(lang);
+    writeDemoLocaleUrl(lang);
+    setLocale(lang);
+  }
+
+  useEffect(() => {
+    const updateLocation = () => {
+      setLocale(initialDemoLocale());
       setPage(readPage());
       window.scrollTo(0, 0);
     };
-    window.addEventListener("hashchange", update);
-    return () => window.removeEventListener("hashchange", update);
+    window.addEventListener("hashchange", updateLocation);
+    window.addEventListener("popstate", updateLocation);
+    return () => {
+      window.removeEventListener("hashchange", updateLocation);
+      window.removeEventListener("popstate", updateLocation);
+    };
   }, []);
 
   useEffect(() => {
@@ -55,54 +73,64 @@ export default function ArchivedDemo() {
   }, []);
 
   return (
-    <div className="shadow-bank" lang="ru">
+    <div className="shadow-bank" lang={locale}>
       <a className="skip-link" href="#bank-main" onClick={(event) => {
         event.preventDefault();
         main.current?.focus();
       }}>
-        К основному содержанию
+        {t("К основному содержанию")}
       </a>
       <header className="bank-topbar">
         <a className="bank-brand" href="#interactive" aria-label="ShadowOps">
           <span className="bank-mark" aria-hidden="true"><i /><i /><i /></span>
           ShadowOps
         </a>
-        <span className="bank-product"><b>ShadowBank</b><span> / </span>Демо</span>
-        <nav aria-label="Разделы банка">
+        <span className="bank-product"><b>ShadowBank</b><span> / </span>{t("Демо")}</span>
+        <nav aria-label={t("Разделы банка")}>
           {navigation.map(({ id, label, short, icon: Icon }) => (
-            <a key={id} href={"#" + id} aria-label={label}
+            <a key={id} href={"#" + id} aria-label={t(label)}
               aria-current={(id === "overview" ? historical : page === id) ? "page" : undefined}>
               <Icon size={17} strokeWidth={1.6} aria-hidden="true" />
-              <span className="bank-nav-full">{label}</span>
-              <span className="bank-nav-short">{short}</span>
+              <span className="bank-nav-full">{t(label)}</span>
+              <span className="bank-nav-short">{t(short)}</span>
             </a>
           ))}
         </nav>
-        <DemoChat />
+        <div className="bank-tools">
+          <div className="bank-languages" role="group" aria-label={t("Язык интерфейса")}>
+            {(["en", "ru"] as const).map((lang) => (
+              <button key={lang} lang={lang} aria-label={lang === "en" ? "English" : "Русский"}
+                type="button" aria-pressed={locale === lang} onClick={() => selectLanguage(lang)}>
+                {lang.toUpperCase()}
+              </button>
+            ))}
+          </div>
+          <DemoChat locale={locale} />
+        </div>
       </header>
       <main className="bank-content" id="bank-main" ref={main} tabIndex={-1}>
         {/* Keep the in-memory queue mounted when viewing the read-only archive. */}
         <div hidden={historical}>
-          <GuidedSandbox archive={archive} archiveError={error}
+          <GuidedSandbox locale={locale} archive={archive} archiveError={error}
             page={page === "transactions" ? "transactions" : "interactive"} />
         </div>
         {historical && (
           <>
             <header className="bank-heading">
               <div>
-                <h1>История демо</h1>
-                <p>От записи действий оператора до результата предыдущего запуска ShadowOps.</p>
+                <h1>{t("История демо")}</h1>
+                <p>{t("От записи действий оператора до результата предыдущего запуска ShadowOps.")}</p>
               </div>
             </header>
-            {error ? <ErrorNotice title="Ошибка загрузки" message={error} />
-              : archive ? <ArchiveEvidence page={page} archive={archive} />
-              : <Loading>Загружаем историю…</Loading>}
+            {error ? <ErrorNotice title={t("Ошибка загрузки")} message={t("Не удалось загрузить архив демо. Обновите страницу.")} />
+              : archive ? <ArchiveEvidence locale={locale} page={page} archive={archive} />
+              : <Loading>{t("Загружаем историю…")}</Loading>}
           </>
         )}
       </main>
       <footer className="bank-foot">
-        <span>Все данные вымышлены. Изменения сбрасываются при перезагрузке.</span>
-        <a href="#limitations">О демо <ArrowUpRight size={15} aria-hidden="true" /></a>
+        <span>{t("Все данные вымышлены. Изменения сбрасываются при перезагрузке.")}</span>
+        <a href="#limitations">{t("О демо")} <ArrowUpRight size={15} aria-hidden="true" /></a>
       </footer>
     </div>
   );
