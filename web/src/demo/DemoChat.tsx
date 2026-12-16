@@ -1,5 +1,5 @@
 import { useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
-import { ArrowUp, MessageCircle, RotateCcw, X } from "lucide-react";
+import { ArrowUp, MessageCircle, RotateCcw } from "lucide-react";
 import { z } from "zod";
 import {
   demoChatAnswerSchema,
@@ -324,7 +324,7 @@ export default function DemoChat({ ref, locale, view }: {
           <div className="bank-chat-header-actions">
             {(turns.length > 0 || pending || error) && (
               <button
-                className="bank-chat-close"
+                className="bank-chat-reset"
                 type="button"
                 aria-label={t("Начать новый диалог")}
                 title={t("Новый диалог")}
@@ -339,7 +339,9 @@ export default function DemoChat({ ref, locale, view }: {
               aria-label={t("Закрыть чат")}
               onClick={() => dialog.current?.close()}
             >
-              <X size={19} aria-hidden="true" />
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+              </svg>
             </button>
           </div>
           {view && (
