@@ -1,4 +1,8 @@
 /* ShadowBank's public workbench is separate from the local Control Center. */
+html[data-build="demo"] {
+  --bank-topbar-height: 80px;
+  scroll-padding-block-start: calc(var(--bank-topbar-height) + 8px);
+}
 .shadow-bank {
   --background: #0b0c0e;
   --surface: #121316;
@@ -46,9 +50,15 @@
 .shadow-bank .bank-id { font-size: 13px; letter-spacing: .015em; }
 .shadow-bank .bank-amount { font: 600 18px/1.2 'Manrope Variable', sans-serif; letter-spacing: -.015em; }
 
-/* A single utility header: nothing can float over a dispute, even on a phone. */
+/* Keep the controls pinned without taking the header out of document flow. */
 .bank-topbar {
-  min-height: 80px;
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 20;
+  flex: none;
+  min-height: var(--bank-topbar-height);
+  background: var(--background);
+  box-shadow: var(--pad) 0 var(--background), calc(-1 * var(--pad)) 0 var(--background);
   display: flex;
   align-items: center;
   gap: clamp(18px, 2.15vw, 34px);
@@ -444,7 +454,7 @@
 
 @media (max-width: 1150px), (max-height: 780px) {
   .shadow-bank { --pad: 3vw; --inset: 22px; }
-  .bank-topbar { min-height: 68px; }
+  html[data-build="demo"] { --bank-topbar-height: 68px; }
   .bank-heading { padding: 24px 0; }
   .bank-heading h1 { font-size: 38px; }
   .bank-heading p { margin-top: 9px; font-size: 15px; }
@@ -505,6 +515,8 @@
   .bank-table :is(th, td) { padding: 18px 12px; }
 }
 @media (max-width: 820px) {
+  /* Mobile shows the utilities and navigation on separate rows. */
+  html[data-build="demo"] { --bank-topbar-height: 101px; }
   .shadow-bank { --pad: clamp(14px, 4vw, 28px); }
   .bank-topbar { display: grid; grid-template-columns: auto 1fr auto; gap: 0 15px; padding-top: 12px; }
   .bank-topbar nav { grid-column: 1 / -1; grid-row: 2; justify-content: space-between; margin: 3px 0 0; gap: 0; }
