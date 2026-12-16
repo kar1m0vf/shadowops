@@ -1,4 +1,5 @@
-import { FileDown } from "lucide-react";
+import { useState } from "react";
+import { ArrowUpRight, FileDown } from "lucide-react";
 import { SkillReview } from "../components/SkillReview";
 import { JsonView, Panel } from "../components/ui";
 import type { Archive } from "./archive";
@@ -24,6 +25,57 @@ const outcomeLabels = {
   amount: "Сумма",
   currency: "Валюта",
 } as const;
+
+function Screenshot({ locale, src, width, height, alt, caption }: {
+  locale: DemoLocale; src: string; width: number; height: number; alt: string; caption: string;
+}) {
+  return (
+    <a className="archive-shot" href={src} target="_blank" rel="noopener noreferrer"
+      aria-label={caption + ". " + localize(locale, "Открыть снимок в новой вкладке")}>
+      <figure className="archive-evidence">
+        <img key={src} src={src} width={width} height={height} alt={alt} />
+        <figcaption>{caption} <ArrowUpRight size={16} aria-hidden="true" /></figcaption>
+      </figure>
+    </a>
+  );
+}
+
+// These are captures of a separate, synthetic run. Never substitute them for the archive's evidence.
+function CurrentDemoScreenshots({ locale }: { locale: DemoLocale }) {
+  const t = (key: Parameters<typeof localize>[1]) => localize(locale, key);
+  return (
+    <Panel title={t("До и после подтверждения")} subtitle={t("Новый запуск демо в текущем интерфейсе")}>
+      <div className="panel-body archive-screenshots">
+        <Screenshot locale={locale} src={`/demo/recreated/before-${locale}.webp`} width={1440} height={962}
+          alt={t("Платёж TXN-81002 найден. Сценарий ждёт подтверждения оператора.")}
+          caption={t("До · Платёж проверен")} />
+        <Screenshot locale={locale} src={`/demo/recreated/after-${locale}.webp`} width={1440} height={962}
+          alt={t("Оператор подтвердил оформление тестового спора SIM-1002 по платежу TXN-81002.")}
+          caption={t("После · Спор SIM-1002 оформлен")} />
+      </div>
+    </Panel>
+  );
+}
+
+function OriginalScreenshots({ locale, archive }: { locale: DemoLocale; archive: Archive }) {
+  const [open, setOpen] = useState(false);
+  const t = (key: Parameters<typeof localize>[1]) => localize(locale, key);
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>{t("Исходные архивные снимки (на английском)")}</summary>
+      {open && (
+        <div className="archive-screenshots">
+          <Screenshot locale={locale} src={archive.screenshots.before_dispute} width={1265} height={1083}
+            alt={t("Сверка клиента и транзакции до подтверждения")}
+            caption={t("Архив · До подтверждения")} />
+          <Screenshot locale={locale} src={archive.screenshots.confirmation} width={1265} height={942}
+            alt={(locale === "ru" ? "Снимок подтверждения спора " : "Screenshot confirming dispute ") + archive.outcome.case_id}
+            caption={t("Архив · После подтверждения")} />
+        </div>
+      )}
+    </details>
+  );
+}
 
 export function ArchiveEvidence({ page, archive, locale }: { page: EvidencePage; archive: Archive; locale: DemoLocale }) {
   const t = (key: Parameters<typeof localize>[1]) => localize(locale, key);
@@ -111,7 +163,9 @@ export function ArchiveEvidence({ page, archive, locale }: { page: EvidencePage;
 
       {page === "replay" && (
         <div className="feature-stack">
-          <Panel title={(locale === "ru" ? "Проверенный спор " : "Verified dispute ") + outcome.case_id} subtitle={replay.id}>
+          <CurrentDemoScreenshots locale={locale} />
+          <Panel title={(locale === "ru" ? "Проверенный спор " : "Verified dispute ") + outcome.case_id}
+            subtitle={t("Архив") + " · " + replay.id}>
             <div className="panel-body">
               <p>{locale === "ru"
                 ? "При архивном запуске совпали ID клиента, номер транзакции, сумма и валюта. Оператор проверил итог на экране."
@@ -121,14 +175,7 @@ export function ArchiveEvidence({ page, archive, locale }: { page: EvidencePage;
                   <div key={key}><dt>{t(label)}</dt><dd>{outcome[key as keyof typeof outcome]}</dd></div>
                 ))}
               </dl>
-              <figure className="archive-evidence">
-                <img src={archive.screenshots.confirmation} alt={(locale === "ru" ? "Снимок подтверждения спора " : "Screenshot confirming dispute ") + outcome.case_id} />
-                <figcaption>{t("Снимок предыдущего локального запуска с тестовыми данными.")}</figcaption>
-              </figure>
-              <details>
-                <summary>{t("Снимок до подтверждения спора")}</summary>
-                <figure className="archive-evidence"><img src={archive.screenshots.before_dispute} alt={t("Сверка клиента и транзакции до подтверждения")} loading="lazy" /></figure>
-              </details>
+              <OriginalScreenshots key={locale} locale={locale} archive={archive} />
               <details>
                 <summary>{t("Параметры и выбранный клиент")}</summary>
                 <JsonView value={{ parameters: replay.parameters, context_selection: replay.context_selection }} />
