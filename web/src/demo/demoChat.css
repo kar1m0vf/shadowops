@@ -106,8 +106,43 @@ body:has(.bank-chat-dialog[open]) { overflow: hidden; }
   padding: 9px 13px;
 }
 .bank-chat-turn .bank-chat-question { justify-self: end; color: var(--text); background: var(--surface-hover); }
-.bank-chat-turn .bank-chat-reply { color: var(--text); background: var(--background); }
-.bank-chat-log .bank-chat-pending { color: var(--muted); font-size: 13px; }
+.bank-chat-turn .bank-chat-reply {
+  color: var(--text);
+  background: var(--background);
+  animation: bank-chat-reply-in 160ms ease-out;
+}
+.bank-chat-pending {
+  justify-self: start;
+  padding: 9px 13px;
+  background: var(--background);
+}
+.bank-chat-dots {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 15px;
+  color: var(--muted);
+}
+.bank-chat-dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: bank-chat-dot 1000ms ease-in-out infinite;
+}
+.bank-chat-dots i:nth-child(2) { animation-delay: 140ms; }
+.bank-chat-dots i:nth-child(3) { animation-delay: 280ms; }
+@keyframes bank-chat-dot {
+  0%, 55%, 100% { opacity: .42; }
+  27.5% { opacity: 1; }
+}
+@keyframes bank-chat-reply-in {
+  from { opacity: .75; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bank-chat-turn .bank-chat-reply, .bank-chat-dots i { animation: none; }
+}
 .bank-chat-log .bank-chat-error { color: var(--error-text); }
 .bank-chat-form { padding: 16px 20px; border-top: 1px solid var(--line); }
 .bank-chat-compose { display: flex; align-items: center; gap: 10px; }

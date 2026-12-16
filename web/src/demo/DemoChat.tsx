@@ -26,33 +26,143 @@ const phaseNames = {
   },
 };
 
-function caseSuggestions(locale: DemoLocale, view: DemoChatView) {
-  const id = view.requestId;
-  const ru = locale === "ru";
-  // Every suggestion identifies the open case, even after asking about a different customer.
-  const verify = ru ? `Что нужно сверить по ${id}?` : `What should I check for ${id}?`;
-  const next = ru ? `Какой следующий шаг по ${id}?` : `What is the next step for ${id}?`;
-  const status = ru ? `Какой статус спора по ${id}?` : `What is the dispute status for ${id}?`;
-  const payment = ru ? `Какой статус платежа по ${id}?` : `What is the payment status for ${id}?`;
-  const reason = id === "REQ-1003"
-    ? ru ? `Есть ли платёж по ${id} в реестре?` : `Is the payment for ${id} in the register?`
-    : ru ? `Почему ${id === "REQ-1001" ? "Алекс" : "Сэм"} оспаривает платёж?`
-      : `Why is ${id === "REQ-1001" ? "Alex" : "Sam"} disputing this payment?`;
+type Topic = DemoChatFocus | "date" | "missing" | "compare" | "dates";
+type Phase = DemoChatView["phase"];
+type Turn = { id: number; question: string; reply: string };
+type Memory = { context?: DemoChatContext; focus?: DemoChatFocus };
+type Suggestion = { text: string; key: string };
+type PendingQuestion = { message: string; source: "manual" } | {
+  message: string;
+  source: "suggestion";
+  key: string;
+};
+type LastAnswer = { memory: Memory; suggested?: string };
+export type DemoChatHandle = { open: (trigger: HTMLButtonElement) => void };
 
-  switch (view.phase) {
-    case "review": return [reason, verify, next];
-    case "running": return [status, verify, reason];
-    case "matched": return [next, payment, reason];
-    case "pending": return [verify, next, status];
-    case "created": return [status, payment, reason];
-    case "blocked": return [ru ? `Почему проверка ${id} заблокирована?` : `Why is ${id} blocked?`, verify, next];
+function topicKey(topic: Topic, ids: readonly string[], view?: DemoChatView) {
+  const stage = ids.length === 1 && ids[0] === view?.requestId &&
+    (topic === "next" || topic === "disputeStatus" || topic === "block") ? view.phase : "";
+  return `${topic}:${[...ids].sort().join(",")}:${stage}`;
+}
+
+const normalized = (text: string) => text.normalize("NFKC").toLowerCase()
+  .replace(/[’‘]/g, "'").replace(/[.?!]+$/, "").replace(/\s+/g, " ").trim();
+
+function caseQuestion(locale: DemoLocale, id: string, topic: Topic, phase?: Phase) {
+  const ru = locale === "ru";
+  // Named references bind to the open case even after a question about another customer.
+  switch (topic) {
+    case "reason":
+      return ru ? `Почему ${id === "REQ-1001" ? "Алекс" : "Сэм"} оспаривает платёж?`
+        : `Why is ${id === "REQ-1001" ? "Alex" : "Sam"} disputing this payment?`;
+    case "missing": return ru ? `Есть ли платёж по ${id} в реестре?` : `Is the payment for ${id} in the register?`;
+    case "verify": return ru ? `Что нужно сверить по ${id}?` : `What should I check for ${id}?`;
+    case "next":
+      if (phase === "pending") return ru ? `Как подтвердить спор по ${id}?` : `How do I confirm the dispute for ${id}?`;
+      if (phase === "matched") return ru ? `Какой следующий шаг после сверки ${id}?` : `What should I do next after matching ${id}?`;
+      return ru ? `Какой следующий шаг по ${id}?` : `What is the next step for ${id}?`;
+    case "disputeStatus":
+      if (phase === "created") return ru ? `Создан ли спор по ${id}?` : `Was a dispute created for ${id}?`;
+      if (phase === "pending") return ru ? `На каком этапе подтверждение спора по ${id}?` : `Is the dispute pending for ${id}?`;
+      if (phase === "running") return ru ? `На каком этапе спор по ${id}?` : `What stage is the dispute for ${id} in?`;
+      return ru ? `Какой статус спора по ${id}?` : `What is the dispute status for ${id}?`;
+    case "paymentStatus": return ru ? `Какой статус платежа по ${id}?` : `What is the payment status for ${id}?`;
+    case "amount": return ru ? `Какая сумма платежа по ${id}?` : `What is the payment amount for ${id}?`;
+    case "date": return ru ? `Когда прошёл платёж по ${id}?` : `When was the payment for ${id} made?`;
+    case "merchant": return ru ? `Кто получатель платежа по ${id}?` : `What is the merchant for ${id}?`;
+    case "block": return ru ? `Почему проверка ${id} заблокирована?` : `Why is ${id} blocked?`;
+    default: return undefined;
   }
 }
 
-type Turn = { question: string; reply: string };
-type PendingQuestion = { message: string; source: "manual" | "suggestion" };
-type Memory = { context?: DemoChatContext; focus?: DemoChatFocus };
-export type DemoChatHandle = { open: (trigger: HTMLButtonElement) => void };
+const firstTopics: Record<Phase, readonly Topic[]> = {
+  review: ["reason", "verify"],
+  running: ["disputeStatus", "reason"],
+  matched: ["next", "paymentStatus"],
+  pending: ["verify", "next"],
+  created: ["disputeStatus", "paymentStatus"],
+  blocked: ["block", "verify"],
+};
+
+function relatedTopics(phase: Phase | undefined, focus: DemoChatFocus | undefined): readonly Topic[] {
+  if (phase === "blocked") return focus === "block" ? ["verify"] : ["block", "verify"];
+  if (phase === "created") return focus === "disputeStatus" ? ["paymentStatus"] : ["disputeStatus", "paymentStatus"];
+  if (phase === "running") return focus === "reason" ? ["disputeStatus"] : ["disputeStatus", "reason"];
+  if (phase === "pending") return focus === "verify" ? ["next", "disputeStatus"] : ["verify", "disputeStatus"];
+  switch (focus) {
+    case "reason": return ["verify", "merchant"];
+    case "verify": return phase ? ["next", "amount"] : ["amount", "paymentStatus"];
+    case "next": return ["paymentStatus", "amount"];
+    case "paymentStatus": return phase ? ["disputeStatus", "date"] : ["date", "merchant"];
+    case "disputeStatus": return phase ? ["next", "verify"] : ["paymentStatus"];
+    case "amount": return ["merchant", "date"];
+    case "merchant": return ["date", "amount"];
+    case "payment":
+    case "request":
+    case "count": return ["reason", "verify"];
+    default: return [];
+  }
+}
+
+function suggestionsFor(locale: DemoLocale, view: DemoChatView | undefined, last: LastAnswer | undefined,
+  answered: ReadonlySet<string>): Suggestion[] {
+  const t = (key: Parameters<typeof localize>[1]) => localize(locale, key);
+  const ids = last?.memory.context?.requestIds ?? [];
+  const focus = last?.memory.focus;
+  function suggest(topic: Topic, scope: readonly string[], text?: string, scopedView?: DemoChatView) {
+    const key = topicKey(topic, scope, scopedView);
+    return text && !answered.has(key) && !answered.has("text:" + normalized(text)) ? [{ text, key }] : [];
+  }
+  function forCase(id: string, scopedView?: DemoChatView) {
+    const phase = scopedView?.phase;
+    const topics = id === "REQ-1003" ? ["missing"] as const
+      : ids.length && ids.includes(id) ? relatedTopics(phase, focus)
+        : phase ? firstTopics[phase] : [];
+    return topics.flatMap((topic) => suggest(topic, [id], caseQuestion(locale, id, topic, phase), scopedView));
+  }
+  if (view) {
+    // A genuine clarification miss isn't a reason to push the initial chips again.
+    if (last && !ids.length) return [];
+    return forCase(view.requestId, view);
+  }
+  if (ids.length === 1) return forCase(ids[0]);
+  if (ids.length > 1) return [
+    ...suggest("compare", ids, t("У кого сумма больше?")),
+    ...suggest("dates", ids, t("Когда прошли эти платежи?")),
+  ];
+  if (last?.suggested === topicKey("next", [])) {
+    return suggest("verify", [], locale === "ru" ? "Что нужно сверить?" : "What should I check?");
+  }
+  return last ? [] : [
+    ...suggest("next", [], t("Как оформить спор по платежу?")),
+    ...suggest("payment", ["REQ-1002"], t("Что за платёж у Сэма?")),
+  ];
+}
+
+function answeredBy(message: string, source: PendingQuestion, memory: Memory, view?: DemoChatView) {
+  const ids = memory.context?.requestIds ?? [];
+  const fields = memory.context?.fields ?? [];
+  const keys = ["text:" + normalized(message)];
+  if (source.source === "suggestion") keys.push(source.key);
+  for (const id of ids) {
+    const add = (topic: Topic) => keys.push(topicKey(topic, [id], view));
+    if (memory.focus) add(memory.focus);
+    if (id === "REQ-1003") add("missing");
+    if (fields.includes("merchant")) add("merchant");
+    if (fields.includes("amount")) add("amount");
+    if (fields.includes("date")) add("date");
+    if (fields.includes("status") && memory.focus !== "disputeStatus") add("paymentStatus");
+    if (id === view?.requestId) {
+      if (memory.focus === "next") add("disputeStatus");
+      if (view.phase === "blocked" && memory.focus === "verify") add("block");
+    }
+  }
+  if (ids.length > 1) {
+    if (memory.focus === "amount") keys.push(topicKey("compare", ids));
+    if (fields.includes("date")) keys.push(topicKey("dates", ids));
+  }
+  return keys;
+}
 
 export default function DemoChat({ ref, locale, view }: {
   ref: Ref<DemoChatHandle>;
@@ -63,6 +173,9 @@ export default function DemoChat({ ref, locale, view }: {
   const [question, setQuestion] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
   const [memory, setMemory] = useState<Memory>({});
+  const [lastAnswer, setLastAnswer] = useState<LastAnswer>();
+  const [answered, setAnswered] = useState<ReadonlySet<string>>(() => new Set());
+  const turnId = useRef(0);
   const [pending, setPending] = useState<PendingQuestion>();
   const [error, setError] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
@@ -81,6 +194,7 @@ export default function DemoChat({ ref, locale, view }: {
   function clearHistory() {
     cancelRequest();
     setMemory({});
+    setLastAnswer(undefined);
     setTurns([]);
     setPending(undefined);
     setError("");
@@ -118,28 +232,21 @@ export default function DemoChat({ ref, locale, view }: {
 
   function resetChat() {
     clearHistory();
+    setAnswered(new Set());
     setQuestion("");
     input.current?.focus({ preventScroll: true });
   }
 
-  const previous = turns.at(-1)?.question;
-  const subjects = memory.context?.requestIds ?? [];
-  const suggestions = view
-    ? caseSuggestions(locale, view)
-    : !subjects.length
-      ? [t("Как оформить спор по платежу?"), t("Что за платёж у Сэма?")]
-      : subjects.length > 1
-        ? [t("У кого сумма больше?"), t("Когда прошли эти платежи?")]
-        : [t("Какая сумма?"), t("Когда прошёл платёж?")];
-  const visibleSuggestions = pending ? [] : suggestions.filter((item) => item !== previous).slice(0, 2);
+  const visibleSuggestions = pending ? [] : suggestionsFor(locale, view, lastAnswer, answered);
 
-  async function send({ message, source }: PendingQuestion) {
+  async function send(attempt: PendingQuestion) {
+    const { message, source } = attempt;
     if (staticPreview || !message || request.current || !dialog.current?.open) return;
 
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 65_000);
     request.current = controller;
-    setPending({ message, source });
+    setPending(attempt);
     setError("");
     if (source === "manual") setQuestion("");
     // The selected button leaves the transcript when the request starts.
@@ -160,8 +267,13 @@ export default function DemoChat({ ref, locale, view }: {
       const answer = demoChatAnswerSchema.safeParse(data);
       if (!answer.success) throw new Error("Не удалось прочитать ответ модели. Попробуйте ещё раз.");
       const { reply, context, focus } = answer.data;
-      setTurns((history) => [...history.slice(-9), { question: message, reply }]);
-      setMemory(context?.requestIds.length ? { context, focus } : {});
+      const nextMemory = context?.requestIds.length ? { context, focus } : {};
+      const completed = { id: ++turnId.current, question: message, reply };
+      setTurns((history) => [...history.slice(-9), completed]);
+      setMemory(nextMemory);
+      setLastAnswer({ memory: nextMemory, suggested: source === "suggestion" ? attempt.key : undefined });
+      const covered = answeredBy(message, attempt, nextMemory, view);
+      setAnswered((previous) => new Set([...previous, ...covered]));
     } catch (problem) {
       if (request.current !== controller || !dialog.current?.open) return;
       const detail = controller.signal.aborted
@@ -261,7 +373,7 @@ export default function DemoChat({ ref, locale, view }: {
             </p>
           )}
           {turns.map((turn, index) => (
-            <div className="bank-chat-turn" key={index}>
+            <div className="bank-chat-turn" key={turn.id}>
               <p className="bank-chat-question">{turn.question}</p>
               <p ref={index === turns.length - 1 ? latest : undefined} className="bank-chat-reply">{turn.reply}</p>
             </div>
@@ -270,19 +382,20 @@ export default function DemoChat({ ref, locale, view }: {
             <div className="bank-chat-prompts">
               {visibleSuggestions.map((suggestion) => (
                 <button
-                  key={suggestion}
+                  key={suggestion.key}
                   type="button"
-                  onClick={(event) => {
-                    if (event.detail <= 1) void send({ message: suggestion, source: "suggestion" });
-                  }}
-                >{suggestion}</button>
+                  onClick={() => void send({ message: suggestion.text, source: "suggestion", key: suggestion.key })}
+                >{suggestion.text}</button>
               ))}
             </div>
           )}
           {pending && (
             <div className="bank-chat-turn">
               <p className="bank-chat-question">{pending.message}</p>
-              <p className="bank-chat-pending">{locale === "ru" ? "Готовлю ответ…" : "Preparing a reply…"}</p>
+              <div className="bank-chat-pending">
+                <span className="sr-only">{t("Модель готовит ответ…")}</span>
+                <span className="bank-chat-dots" aria-hidden="true"><i /><i /><i /></span>
+              </div>
             </div>
           )}
           {error && <p className="bank-chat-error" role="alert">{localizeNotice(locale, error)}</p>}
