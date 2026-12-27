@@ -1,6 +1,6 @@
 # ShadowOps
 
-[Open the public Vercel demo](https://shadowops-verified-demo.vercel.app/#interactive)
+[Open the public Vercel demo](https://shadowops-verified-demo.vercel.app/#interactive) · [Portfolio case study](https://kamilkerimov.com/work/shadowops/)
 
 Local-first workflow automation from human browser demonstrations:
 Teach → Record → AI Compile → Human Review → Controlled Replay.
